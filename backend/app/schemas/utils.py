@@ -56,7 +56,6 @@ def normalize_datetime(value: datetime) -> datetime:
         datetime.datetime(2026, 1, 1, 12, 0, tzinfo=datetime.timezone.utc)
     """
     if value.tzinfo is None:
-
         return value.replace(tzinfo=UTC)
 
     return value.astimezone(UTC)

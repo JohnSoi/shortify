@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import (
     RATE_LIMIT_AUTH_KEY_PREFIX,
+    RATE_LIMIT_GUEST_CREATE_KEY_PREFIX,
     RateLimitResult,
     UnauthorizedError,
     decode_token,
@@ -17,6 +18,7 @@ from app.core import (
     get_client_ip,
     get_db,
     get_redis,
+    seconds_until_utc_midnight,
     settings,
 )
 from app.models import User
@@ -106,6 +108,52 @@ async def auth_rate_limit(
         key=key,
         limit=settings.auth_rate_limit,
         window_seconds=settings.auth_rate_window_seconds,
+        response=response,
+        request=request,
+    )
+
+    return result
+
+
+async def guest_create_rate_limit(
+    request: Request,
+    response: Response,
+    redis: Any = Depends(get_redis),
+) -> RateLimitResult:
+    """
+    Ограничивает гостевые создания ссылок лимитом в сутки UTC по IP.
+
+    Args:
+        request: Входящий HTTP-запрос.
+        response: Объект ответа для добавления заголовков ``X-RateLimit-*``.
+        redis: Асинхронный клиент Redis.
+
+    Returns:
+        RateLimitResult: Результат проверки лимита с оставшейся квотой.
+
+    Raises:
+        RateLimitExceededError: Если IP исчерпал суточный лимит
+            ``GUEST_DAILY_LIMIT``.
+
+    Notes:
+        Использует ключ Redis ``rl:guest:create:{ip}`` и окно до ближайшей
+        полуночи UTC, поэтому квота сбрасывается ровно в 00:00 UTC.
+
+    Examples:
+        >>> from fastapi import Depends
+        >>> async def handler(
+        ...     _limit: RateLimitResult = Depends(guest_create_rate_limit),
+        ... ) -> None: ...
+    """
+    client_ip: str = get_client_ip(request)
+    key: str = f"{RATE_LIMIT_GUEST_CREATE_KEY_PREFIX}{client_ip}"
+    window_seconds: int = seconds_until_utc_midnight()
+
+    result: RateLimitResult = await enforce_rate_limit(
+        redis,
+        key=key,
+        limit=settings.guest_daily_limit,
+        window_seconds=window_seconds,
         response=response,
         request=request,
     )

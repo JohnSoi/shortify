@@ -12,6 +12,8 @@ from app.core import (
     SECONDS_PER_DAY,
     settings,
 )
+from app.models import Link
+from app.schemas import LinkResponse
 
 
 def is_geoip_available() -> bool:
@@ -87,3 +89,65 @@ def clear_refresh_cookie(response: Response) -> None:
         secure=settings.is_production,
         samesite="lax",
     )
+
+
+def build_short_url(short_code: str) -> str:
+    """
+    Собирает полный короткий URL на основе ``BASE_URL``.
+
+    Args:
+        short_code: Короткий код или алиас ссылки.
+
+    Returns:
+        str: URL вида ``{BASE_URL}/{short_code}`` без двойных слэшей.
+
+    Notes:
+        Базовый URL берётся из настроек приложения ``BASE_URL``.
+
+    Examples:
+        >>> build_short_url("abc1234")
+        'http://localhost:8080/abc1234'
+    """
+    base_url: str = settings.base_url.rstrip("/")
+    short_url: str = f"{base_url}/{short_code}"
+
+    return short_url
+
+
+def build_link_response(link: Link) -> LinkResponse:
+    """
+    Преобразует ORM-модель ссылки в публичную схему ответа API.
+
+    Args:
+        link: ORM-модель ``Link``.
+
+    Returns:
+        LinkResponse: Схема без хэша пароля, но с флагом ``has_password`` и
+        полным ``short_url``.
+
+    Notes:
+        Используется всеми эндпоинтами управления ссылками, чтобы ответы
+        имели единый набор полей.
+
+    Examples:
+        >>> response = build_link_response(link)
+        >>> response.has_password is (link.password_hash is not None)
+        True
+    """
+    link_response: LinkResponse = LinkResponse(
+        id=link.id,
+        short_code=link.short_code,
+        short_url=build_short_url(link.short_code),
+        original_url=link.original_url,
+        is_custom_alias=link.is_custom_alias,
+        title=link.title,
+        has_password=link.password_hash is not None,
+        expires_at=link.expires_at,
+        is_active=link.is_active,
+        clicks_count=link.clicks_count,
+        created_via=link.created_via,
+        created_at=link.created_at,
+        updated_at=link.updated_at,
+    )
+
+    return link_response
