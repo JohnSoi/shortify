@@ -32,6 +32,16 @@ Self-hosted сервис коротких ссылок на **FastAPI + PostgreS
 
 Опционально: положите локальную базу MaxMind `GeoLite2-City.mmdb` в каталог `data/` — она монтируется в backend по пути `/data/GeoLite2-City.mmdb` (без файла сервис работает штатно, `geoip: false` в `/health`).
 
+### Миграции базы данных
+
+```bash
+docker compose exec backend alembic upgrade head
+docker compose exec backend alembic downgrade -1   # откат одной последней таблицы
+docker compose exec backend alembic check          # проверка расхождений моделей и БД
+```
+
+Каждая таблица создаётся отдельной миграцией: `0001_create_users_table`, `0002_create_links_table`, `0003_create_api_keys_table`, `0004_create_click_events_table`.
+
 ## Локальная разработка и проверки
 
 ### Backend

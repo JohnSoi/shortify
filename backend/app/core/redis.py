@@ -12,12 +12,41 @@ redis_client: Any = Redis.from_url(
 
 
 async def get_redis() -> Any:
-    """FastAPI-зависимость: общий асинхронный клиент Redis."""
+    """
+    Возвращает общий асинхронный клиент Redis.
+
+    Returns:
+        Any: Экземпляр ``redis.asyncio.Redis`` с декодированием ответов в
+        строки.
+
+    Notes:
+        Клиент создаётся один раз на уровне модуля и переиспользуется всеми
+        запросами; подключение устанавливается лениво при первой команде.
+
+    Examples:
+        >>> from fastapi import Depends
+        >>> async def handler(redis: Redis = Depends(get_redis)) -> None:
+        ...     await redis.ping()
+    """
     return redis_client
 
 
 async def check_redis() -> bool:
-    """Проверяет доступность Redis командой PING."""
+    """
+    Проверяет доступность Redis командой ``PING``.
+
+    Returns:
+        bool: ``True``, если Redis ответил на ``PING``, иначе ``False``.
+
+    Notes:
+        Ошибки соединения перехватываются и возвращаются как ``False`` для
+        формирования ответа ``503`` в ``/health``.
+
+    Examples:
+        >>> import asyncio
+        >>> asyncio.run(check_redis())
+        True
+    """
     try:
         return bool(await redis_client.ping())
     except Exception:
@@ -25,5 +54,17 @@ async def check_redis() -> bool:
 
 
 async def close_redis() -> None:
-    """Закрывает соединение с Redis при завершении приложения."""
+    """
+    Закрывает соединение с Redis при завершении приложения.
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Notes:
+        Вызывается из ``lifespan`` FastAPI после остановки сервера.
+
+    Examples:
+        >>> import asyncio
+        >>> asyncio.run(close_redis())
+    """
     await redis_client.aclose()

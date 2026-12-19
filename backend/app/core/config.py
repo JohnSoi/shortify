@@ -4,7 +4,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Конфигурация приложения, читаемая из переменных окружения и .env."""
+    """
+    Конфигурация приложения, читаемая из переменных окружения и `.env`.
+
+    Notes:
+        Переменные окружения имеют приоритет над файлами ``.env`` и
+        ``../.env`` (пути указаны относительно рабочего каталога запуска).
+    """
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),
@@ -34,16 +40,66 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> list[str]:
-        """Список разрешённых origin'ов из строки через запятую."""
+        """
+        Возвращает список разрешённых CORS-origin'ов.
+
+        Returns:
+            list[str]: Непустые origin'ы, полученные разбиением строки
+            ``CORS_ORIGINS`` по запятой с удалением пробелов.
+
+        Notes:
+            Поле ``cors_origins`` хранится строкой, поскольку
+            ``pydantic-settings`` пытается декодировать значения типа
+            ``list[str]`` из переменных окружения как JSON и не принимает
+            формат через запятую.
+
+        Examples:
+            >>> settings = Settings(cors_origins="http://a.test, http://b.test")
+            >>> settings.cors_origins_list
+            ['http://a.test', 'http://b.test']
+        """
         return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
 
     @property
     def is_production(self) -> bool:
+        """
+        Определяет, запущено ли приложение в продакшен-режиме.
+
+        Returns:
+            bool: ``True``, если ``environment`` равно ``production``
+            без учёта регистра.
+
+        Notes:
+            Используется для включения флага ``Secure`` у refresh-cookie
+            и других прод-настроек.
+
+        Examples:
+            >>> Settings(environment="production").is_production
+            True
+            >>> Settings(environment="development").is_production
+            False
+        """
         return self.environment.lower() == "production"
 
 
 @lru_cache
 def get_settings() -> Settings:
+    """
+    Возвращает кэшированный экземпляр настроек приложения.
+
+    Returns:
+        Settings: Единственный экземпляр конфигурации, созданный при первом
+        вызове.
+
+    Notes:
+        Результат кэшируется декоратором ``lru_cache``: повторные вызовы
+        не перечитывают ``.env`` и переменные окружения.
+
+    Examples:
+        >>> settings = get_settings()
+        >>> settings.app_name
+        'Shortify'
+    """
     return Settings()
 
 

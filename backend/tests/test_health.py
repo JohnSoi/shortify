@@ -9,7 +9,9 @@ from app.core.config import settings
 
 @pytest.fixture
 def healthy_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Подменяет проверки БД и Redis, чтобы тесты не зависели от Docker-сервисов."""
+    """
+    Подменяет проверки БД и Redis, чтобы тесты не зависели от Docker-сервисов.
+    """
 
     async def fake_check_database() -> bool:
         return True
@@ -27,7 +29,9 @@ def test_health_ok(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """При доступных зависимостях /health возвращает 200 и статус ok."""
+    """
+    При доступных зависимостях /health возвращает 200 и статус ok.
+    """
     missing_geoip = tmp_path / "missing.mmdb"
     monkeypatch.setattr(settings, "geoip_db_path", str(missing_geoip))
 
@@ -48,7 +52,9 @@ def test_health_reports_geoip_available(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Флаг geoip становится true, если файл базы присутствует."""
+    """
+    Флаг geoip становится true, если файл базы присутствует.
+    """
     geoip_file = tmp_path / "GeoLite2-City.mmdb"
     geoip_file.write_bytes(b"stub")
     monkeypatch.setattr(settings, "geoip_db_path", str(geoip_file))
@@ -63,7 +69,9 @@ def test_health_degraded_when_dependencies_fail(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """При недоступной БД или Redis /health возвращает 503."""
+    """
+    При недоступной БД или Redis /health возвращает 503.
+    """
 
     async def fake_check_database() -> bool:
         return False

@@ -24,13 +24,44 @@ AsyncSessionLocal = async_sessionmaker(
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI-зависимость: асинхронная сессия SQLAlchemy на запрос."""
+    """
+    Создаёт асинхронную сессию SQLAlchemy на время HTTP-запроса.
+
+    Yields:
+        AsyncSession: Сессия БД, автоматически закрываемая после завершения
+        обработки запроса.
+
+    Notes:
+        Предназначена для использования как FastAPI-зависимость через
+        ``Depends(get_db)``.
+
+    Examples:
+        >>> from fastapi import Depends
+        >>> async def handler(db: AsyncSession = Depends(get_db)) -> None:
+        ...     await db.execute(text("SELECT 1"))
+    """
     async with AsyncSessionLocal() as session:
         yield session
 
 
 async def check_database() -> bool:
-    """Проверяет доступность PostgreSQL простым запросом SELECT 1."""
+    """
+    Проверяет доступность PostgreSQL простым запросом ``SELECT 1``.
+
+    Returns:
+        bool: ``True``, если соединение установлено и запрос выполнен успешно,
+        иначе ``False``.
+
+    Notes:
+        Любые исключения подключения перехватываются и преобразуются в
+        ``False``, чтобы эндпоинт ``/health`` мог вернуть структурированный
+        ответ ``503`` вместо необработанной ошибки.
+
+    Examples:
+        >>> import asyncio
+        >>> asyncio.run(check_database())
+        True
+    """
     try:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
@@ -40,5 +71,17 @@ async def check_database() -> bool:
 
 
 async def dispose_database() -> None:
-    """Закрывает пул соединений при завершении приложения."""
+    """
+    Закрывает пул соединений SQLAlchemy при завершении приложения.
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Notes:
+        Вызывается из ``lifespan`` FastAPI после остановки сервера.
+
+    Examples:
+        >>> import asyncio
+        >>> asyncio.run(dispose_database())
+    """
     await engine.dispose()
