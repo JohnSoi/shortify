@@ -93,12 +93,31 @@ def resolve_http_error(status_code: int, detail: Any) -> tuple[str, str]:
     return default_code, default_message
 
 
-async def handle_app_error(_request: Request, exc: Exception) -> JSONResponse:
+def _merge_rate_limit_headers(
+    request: Request,
+    headers: Mapping[str, str] | None,
+) -> dict[str, str] | None:
+    """
+    Объединяет заголовки ошибки с заголовками rate limit из состояния запроса.
+    """
+    stored: Any = getattr(request.state, "rate_limit_headers", None)
+    merged: dict[str, str] = dict(stored) if isinstance(stored, Mapping) else {}
+
+    if headers is not None:
+        merged.update(headers)
+
+    if not merged:
+        return None
+
+    return merged
+
+
+async def handle_app_error(request: Request, exc: Exception) -> JSONResponse:
     """
     Обрабатывает доменные исключения ``AppError``.
 
     Args:
-        _request: Входящий HTTP-запрос.
+        request: Входящий HTTP-запрос.
         exc: Перехваченное исключение.
 
     Returns:
@@ -106,6 +125,8 @@ async def handle_app_error(_request: Request, exc: Exception) -> JSONResponse:
 
     Notes:
         Используется как обработчик исключений в ``register_exception_handlers``.
+        К ответу добавляются заголовки ``X-RateLimit-*``, если зависимость
+        rate limiter успела их выставить для текущего запроса.
 
     Examples:
         >>> import asyncio
@@ -119,11 +140,14 @@ async def handle_app_error(_request: Request, exc: Exception) -> JSONResponse:
             INTERNAL_ERROR_MESSAGE,
         )
 
+    headers: dict[str, str] | None = _merge_rate_limit_headers(request, exc.headers)
+
     return build_error_response(
         exc.status_code,
         exc.error_code,
         exc.message,
         details=exc.details,
+        headers=headers,
     )
 
 

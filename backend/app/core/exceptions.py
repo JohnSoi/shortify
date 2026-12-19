@@ -2,6 +2,7 @@
 Доменные исключения приложения Shortify.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import status
@@ -18,6 +19,7 @@ class AppError(Exception):
         error_code: Машиночитаемый код ошибки для клиента.
         message: Человекочитаемое описание ошибки.
         details: Необязательные дополнительные данные (например, детали валидации).
+        headers: Необязательные HTTP-заголовки, добавляемые к ответу с ошибкой.
 
     Notes:
         Наследники переопределяют ``status_code``, ``error_code`` и
@@ -44,6 +46,7 @@ class AppError(Exception):
         error_code: str | None = None,
         status_code: int | None = None,
         details: Any = None,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         """
         Инициализирует доменное исключение.
@@ -56,6 +59,7 @@ class AppError(Exception):
             status_code: HTTP-статус ответа. Если не передан, используется
                 ``status_code`` класса.
             details: Дополнительные сериализуемые данные для поля ``details``.
+            headers: Необязательные HTTP-заголовки ответа с ошибкой.
 
         Notes:
             Значения по умолчанию задаются на уровне класса, поэтому
@@ -72,6 +76,8 @@ class AppError(Exception):
         self.status_code: int = status_code if status_code is not None else type(self).status_code
 
         self.details: Any = details
+
+        self.headers: dict[str, str] | None = dict(headers) if headers is not None else None
 
         super().__init__(self.message)
 

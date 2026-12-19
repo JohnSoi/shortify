@@ -47,6 +47,17 @@ class Settings(BaseSettings):
     guest_daily_limit: int = 5
     guest_link_ttl_days: int = 7
 
+    auth_rate_limit: int = 10
+    auth_rate_window_seconds: int = 60
+    user_create_rate_limit: int = 60
+    user_create_rate_window_seconds: int = 60
+    api_key_rate_limit: int = 120
+    api_key_rate_window_seconds: int = 60
+    password_attempt_limit: int = 10
+    password_attempt_window_seconds: int = 600
+    redirect_rate_limit: int = 300
+    redirect_rate_window_seconds: int = 60
+
     geoip_db_path: str = "/data/GeoLite2-City.mmdb"
 
     @property

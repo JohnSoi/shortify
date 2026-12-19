@@ -62,3 +62,27 @@ HTTP_ERROR_DEFAULTS: dict[int, tuple[str, str]] = {
 }
 
 DEFAULT_HTTP_DETAILS: set[str] = {"Not Found", "Method Not Allowed", "Bad Request"}
+
+SECONDS_PER_DAY: int = 86400
+
+REFRESH_COOKIE_NAME: str = "refresh_token"
+REFRESH_COOKIE_PATH: str = "/api/v1/auth"
+REFRESH_TOKEN_KEY_PREFIX: str = "refresh:"
+
+RATE_LIMIT_KEY_PREFIX: str = "rl:"
+RATE_LIMIT_AUTH_KEY_PREFIX: str = f"{RATE_LIMIT_KEY_PREFIX}auth:"
+RATE_LIMIT_LIMIT_HEADER: str = "X-RateLimit-Limit"
+RATE_LIMIT_REMAINING_HEADER: str = "X-RateLimit-Remaining"
+RATE_LIMIT_RESET_HEADER: str = "X-RateLimit-Reset"
+RETRY_AFTER_HEADER: str = "Retry-After"
+
+RATE_LIMIT_LUA_SCRIPT: str = """
+local current = redis.call("INCR", KEYS[1])
+local ttl = redis.call("TTL", KEYS[1])
+if current == 1 or ttl < 0 then
+    redis.call("EXPIRE", KEYS[1], ARGV[1])
+    ttl = tonumber(ARGV[1])
+end
+local now = redis.call("TIME")
+return {current, ttl, tonumber(now[1]) + ttl}
+"""

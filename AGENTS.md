@@ -128,6 +128,7 @@
 - Python 3.13 установлен глобально; зависимости бэкенда ставить в `backend/.venv` (`.\.venv\Scripts\python.exe -m pip install -e ".[dev]"`).
 - Для запуска Docker требуется предварительно запустить Docker Desktop; проверить готовность: `docker version`.
 - В `docker-compose.yml` backend монтируется из `./backend` с `--reload` (dev-режим), данные GeoIP — из `./data:/data:ro`.
+- Для локального запуска интеграционных тестов на хосте PostgreSQL и Redis из dev-`docker-compose.yml` проброшены на `127.0.0.1:15432` и `127.0.0.1:16379` (не на стандартные порты, чтобы не конфликтовать с локальными службами). `tests/conftest.py` подставляет эти адреса через `os.environ.setdefault` до импорта `app`.
 - В `.env` (не коммитится) локально лежат dev-настройки; шаблон — `.env.example`.
 
 ---
@@ -168,7 +169,7 @@
   - `Settings.cors_origins` хранится строкой через запятую и разбирается свойством `cors_origins_list`: `pydantic-settings` пытается парсить `list[str]` из env как JSON и падает на формате `a,b`.
   - `GET /health` проверяет PostgreSQL (`SELECT 1`), Redis (`PING`) и наличие файла GeoIP; при ошибке БД/Redis возвращает `503`, `geoip` вычисляется по наличию файла без его загрузки. Проверки вынесены в `check_database()` / `check_redis()`, чтобы тесты могли их подменять без Docker.
   - В `backend/Dockerfile` используется `pip install .` (пакет `app` устанавливается через `[tool.setuptools.packages.find] include = ["app*"]`).
-  - CORS во фронтенде: `axios`-инстанс в `frontend/src/api/client.ts` с `withCredentials: true`; Vite dev-сервер проксирует `/api`, `/health`, `/mcp` на `localhost:8000`.
+  - CORS во фронтенде: `axios`-инстанс в `frontend/src/api/client.ts` с `withCredentials: true`; Vite dev-сервер проксирует `/api`, `/health`, `/mcp`, `/docs`, `/redoc`, `/openapi.json` на `localhost:8000` (порт backend проброшен в dev-compose на `127.0.0.1:8000`).
   - Nginx (`nginx/nginx.conf`) — единая точка входа на `:8080`: проксирует API/системные пути на `backend:8000`, остальное — на `frontend:80` (статика SPA). В Этапе 4 сюда добавляется маршрутизация односегментных коротких кодов.
 - **2026-12-19 — Этап 1 (модели, миграции, ядро безопасности):**
   - Модели: `User`, `Link`, `ApiKey`, `ClickEvent`; общие `UUIDPrimaryKeyMixin` и `TimestampMixin` в `app/models/base.py`. Для `Link` и `ClickEvent` индексы с `DESC` и функциональный индекс объявлены через `Index(...)` после класса (из-за ограничений стабов SQLAlchemy в mypy используется `# type: ignore[arg-type]`).
@@ -177,6 +178,14 @@
   - `app/core/security.py`: Argon2id (`pwdlib` + `Argon2Hasher`), JWT HS256 с claims `sub/type/jti/iat/exp` (`create_access_token`, `create_refresh_token`, `decode_token`, `TokenPayload`), API-ключи `shrt_<32 urlsafe>` (`generate_api_key`, `extract_api_key_prefix`, `hash_api_key`), хэши IP (`hash_ip_address`, суточный `compute_visitor_hash`).
   - `app/core/reserved.py`: `RESERVED_ALIASES`, `is_reserved_alias`, `validate_alias` (сначала проверка резерва, затем шаблон), `validate_url` (http/https, ≤2048, без пробелов/управляющих символов, корректный порт, запрет самоссылки на хост `BASE_URL`).
   - `app/core/exceptions.py`: иерархия `AppError` → `InvalidURLError`, `InvalidAliasError`, `ReservedAliasError`, `TokenError`, `ExpiredTokenError`, `UnauthorizedError`, `ForbiddenError`, `NotFoundError`, `ConflictError`, `RateLimitExceededError`; единый JSON ошибок `{"error": {"code", "message", "details"}}`; `register_exception_handlers(app)` вызывается в `create_app()`.
+- **2026-12-19 — Этап 2 (rate limiter и аутентификация JWT):**
+  - `app/core/rate_limit.py`: атомарный Lua-скрипт (INCR + EXPIRE + TIME), `check_rate_limit`, `enforce_rate_limit`, `build_rate_limit_headers`, `get_client_ip`, `seconds_until_utc_midnight`; результат — dataclass `RateLimitResult` в `app/core/schemas.py`. Заголовки `X-RateLimit-Limit/Remaining/Reset` добавляются к успешным ответам и к ответам с доменными ошибками (через `request.state.rate_limit_headers`, объединяется в `handle_app_error`); при `429` добавляется `Retry-After`.
+  - Все лимиты из §5.3 вынесены в `Settings` (`AUTH_RATE_LIMIT`, `AUTH_RATE_WINDOW_SECONDS` и т. д.) и описаны в `.env.example` / `.env` / `spec.md`.
+  - `app/schemas/`: `auth.py` (`RegisterRequest`, `LoginRequest`, `TokenResponse`, `AuthResponse`, dataclass `IssuedTokens`), `user.py` (`UserResponse`), `utils.py` (`normalize_email`), `consts.py`. Email валидируется регулярным выражением без внешней зависимости `email-validator`.
+  - `app/services/auth_service.py`: регистрация с проверкой уникального email и `IntegrityError`, аутентификация (единое сообщение для неверного email/пароля), выпуск пары токенов с записью `refresh:{user_id}:{jti}` в Redis, ротация с одноразовым удалением старого `jti`, идемпотентный отзыв.
+  - `app/api/v1/auth.py`: `POST /register` (201), `POST /login`, `POST /refresh`, `POST /logout` (204), `GET /me`. Refresh cookie: `refresh_token`, `HttpOnly`, `SameSite=Lax`, `Secure` при `ENVIRONMENT=production`, путь `/api/v1/auth`. Помощники cookie — в `app/api/v1/utils.py`.
+  - `app/api/deps.py`: `get_current_user` (Bearer JWT, проверка активности пользователя) и `auth_rate_limit` (`rl:auth:{ip}`). В этапе 6 сюда добавится `require_auth(scope)` для API-ключей.
+  - Тесты: для интеграционных тестов с реальными PostgreSQL/Redis добавлены async-фикстуры `api_client` и очистка тестовых данных (`test-%@example.com`, `rl:*`, `refresh:*`); в `pyproject.toml` loop scope pytest-asyncio переведён на `session`, чтобы общий пул соединений SQLAlchemy/Redis не пересекал event loop'ы. В dev-`docker-compose.yml` порты БД/Redis проброшены на `127.0.0.1:15432` и `127.0.0.1:16379`.
 
 ---
 
@@ -186,4 +195,5 @@
   - `spec.md`, `AGENTS.md`, `README.md`.
   - **Этап 0 завершён и проверен:** `docker compose up -d --build` поднимает `db`, `redis`, `backend`, `frontend`, `nginx`; `GET http://localhost:8080/health` → `{"status":"ok","db":"ok","redis":"ok","geoip":false}`; фронтенд отдаётся на `http://localhost:8080/`; `pytest`, `ruff` и `mypy` зелёные; `npm run build` проходит.
   - **Этап 1 завершён и проверен:** миграции `0001`–`0004` применяются и пошагово откатываются в контейнере (`alembic upgrade head`, `alembic downgrade -1`, `alembic check` — без расхождений); `pytest` — 54 passed; `ruff`, `mypy` — чисто.
-- **Следующий шаг:** **Этап 2** — Redis rate limiter (`app/core/rate_limit.py`), сервис и эндпоинты аутентификации (`/api/v1/auth/*` с JWT access/refresh, ротацией `jti` в Redis, `httpOnly` cookie), зависимость `get_current_user`.
+  - **Этап 2 завершён и проверен:** rate limiter на Redis и аутентификация JWT (`/api/v1/auth/register|login|refresh|logout|me`) реализованы; `pytest` — 66 passed (включая интеграционную цепочку регистрация → логин → `me` → refresh с ротацией → logout и тест `429` с заголовками `X-RateLimit-*`); `ruff`, `mypy` — чисто; smoke-проверка через Nginx `:8080` прошла.
+- **Следующий шаг:** **Этап 3** — сервис ссылок (`app/services/link_service.py`), строгий гостевой эндпоинт (`POST /api/v1/public/links`, лимит 5/день/IP), полный CRUD `/api/v1/links` с проверкой владельца и инвалидацией кэша Redis.
