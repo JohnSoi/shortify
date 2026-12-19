@@ -1,15 +1,16 @@
-"""Роуты для проверки состояния сервиса."""
+"""
+Роуты для проверки состояния сервиса.
+"""
 
 import asyncio
 
 from fastapi import APIRouter, status
 from fastapi.responses import JSONResponse
 
-from app.core.database import check_database
-from app.core.redis import check_redis
+import app.core as core
 
-from .utils import _is_geoip_available
 from .schemas import HealthResponse
+from .utils import is_geoip_available
 
 router: APIRouter = APIRouter(tags=["health"])
 
@@ -36,16 +37,23 @@ async def health_check() -> HealthResponse | JSONResponse:
         >>> response.status
         'ok'
     """
-    db_ok, redis_ok = await asyncio.gather(check_database(), check_redis())
+    checks: tuple[bool, bool] = await asyncio.gather(
+        core.check_database(),
+        core.check_redis(),
+    )
+    db_ok, redis_ok = checks
 
     payload: HealthResponse = HealthResponse(
         status="ok" if db_ok and redis_ok else "error",
         db="ok" if db_ok else "error",
         redis="ok" if redis_ok else "error",
-        geoip=_is_geoip_available(),
+        geoip=is_geoip_available(),
     )
 
     if not (db_ok and redis_ok):
-        return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, content=payload.model_dump())
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=payload.model_dump(),
+        )
 
     return payload

@@ -1,9 +1,15 @@
+"""
+Тесты валидации URL и пользовательских алиасов.
+"""
+
 import pytest
 
-from app.core.exceptions import InvalidAliasError, InvalidURLError, ReservedAliasError
-from app.core.reserved import (
+from app.core import (
     ALIAS_MAX_LENGTH,
     MAX_URL_LENGTH,
+    InvalidAliasError,
+    InvalidURLError,
+    ReservedAliasError,
     is_reserved_alias,
     validate_alias,
     validate_url,
@@ -15,7 +21,10 @@ def test_validate_url_accepts_http_and_https() -> None:
     Корректные HTTP/HTTPS URL возвращаются без окружающих пробелов.
     """
     assert validate_url("https://example.com") == "https://example.com"
-    assert validate_url("http://example.com/path?x=1#hash") == "http://example.com/path?x=1#hash"
+    assert (
+        validate_url("http://example.com/path?x=1#hash")
+        == "http://example.com/path?x=1#hash"
+    )
     assert validate_url("  https://example.com/page  ") == "https://example.com/page"
     assert validate_url("HTTPS://EXAMPLE.COM/Path") == "HTTPS://EXAMPLE.COM/Path"
 
@@ -24,8 +33,8 @@ def test_validate_url_accepts_max_length() -> None:
     """
     URL длиной ровно MAX_URL_LENGTH символов считается допустимым.
     """
-    prefix = "https://example.com/"
-    url = prefix + "a" * (MAX_URL_LENGTH - len(prefix))
+    prefix: str = "https://example.com/"
+    url: str = prefix + "a" * (MAX_URL_LENGTH - len(prefix))
 
     assert len(url) == MAX_URL_LENGTH
     assert validate_url(url) == url
@@ -68,7 +77,10 @@ def test_validate_url_rejects_self_loop() -> None:
     with pytest.raises(InvalidURLError):
         validate_url("http://SHORT.EXAMPLE.COM/abc", base_url="https://short.example.com")
 
-    allowed = validate_url("https://other.example.com/abc", base_url="https://short.example.com")
+    allowed: str = validate_url(
+        "https://other.example.com/abc",
+        base_url="https://short.example.com",
+    )
     assert allowed == "https://other.example.com/abc"
 
 

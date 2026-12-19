@@ -1,14 +1,20 @@
+"""
+Тесты единого формата ошибок и обработчиков исключений.
+"""
+
+from typing import Any
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.core.exceptions import InvalidURLError, register_exception_handlers
+from app.core import InvalidURLError, register_exception_handlers
 
 
 def _build_test_app() -> FastAPI:
     """
     Создаёт тестовое приложение с обработчиками ошибок и тестовыми маршрутами.
     """
-    test_app = FastAPI()
+    test_app: FastAPI = FastAPI()
     register_exception_handlers(test_app)
 
     @test_app.get("/domain-error")
@@ -30,10 +36,10 @@ def test_domain_error_format() -> None:
     """
     Доменное исключение преобразуется в единый JSON-формат ошибки.
     """
-    test_app = _build_test_app()
+    test_app: FastAPI = _build_test_app()
 
     with TestClient(test_app, raise_server_exceptions=False) as client:
-        response = client.get("/domain-error")
+        response: Any = client.get("/domain-error")
 
     assert response.status_code == 422
     assert response.json() == {
@@ -49,43 +55,45 @@ def test_request_validation_error_format() -> None:
     """
     Ошибка валидации запроса возвращает 422 с деталями в едином формате.
     """
-    test_app = _build_test_app()
+    test_app: FastAPI = _build_test_app()
 
     with TestClient(test_app) as client:
-        response = client.get("/validate", params={"count": "not-a-number"})
+        response: Any = client.get("/validate", params={"count": "not-a-number"})
 
     assert response.status_code == 422
-    body = response.json()
-    assert body["error"]["code"] == "validation_error"
-    assert body["error"]["message"] == "Ошибка валидации запроса"
-    assert isinstance(body["error"]["details"], list)
-    assert body["error"]["details"]
+    body: dict[str, Any] = response.json()
+    error: dict[str, Any] = body["error"]
+    assert error["code"] == "validation_error"
+    assert error["message"] == "Ошибка валидации запроса"
+    assert isinstance(error["details"], list)
+    assert error["details"]
 
 
 def test_http_exception_format() -> None:
     """
     Стандартный 404 возвращается в едином формате с кодом not_found.
     """
-    test_app = _build_test_app()
+    test_app: FastAPI = _build_test_app()
 
     with TestClient(test_app) as client:
-        response = client.get("/missing-route")
+        response: Any = client.get("/missing-route")
 
     assert response.status_code == 404
-    body = response.json()
-    assert body["error"]["code"] == "not_found"
-    assert body["error"]["message"] == "Ресурс не найден"
-    assert body["error"]["details"] is None
+    body: dict[str, Any] = response.json()
+    error: dict[str, Any] = body["error"]
+    assert error["code"] == "not_found"
+    assert error["message"] == "Ресурс не найден"
+    assert error["details"] is None
 
 
 def test_unhandled_exception_format() -> None:
     """
     Непредвиденное исключение возвращает 500 без утечки деталей.
     """
-    test_app = _build_test_app()
+    test_app: FastAPI = _build_test_app()
 
     with TestClient(test_app, raise_server_exceptions=False) as client:
-        response = client.get("/crash")
+        response: Any = client.get("/crash")
 
     assert response.status_code == 500
     assert response.json() == {
@@ -101,9 +109,10 @@ def test_main_app_uses_unified_404_format(client: TestClient) -> None:
     """
     Основное приложение FastAPI использует единый формат ошибок.
     """
-    response = client.get("/api/v1/unknown")
+    response: Any = client.get("/api/v1/unknown")
 
     assert response.status_code == 404
-    body = response.json()
-    assert body["error"]["code"] == "not_found"
-    assert body["error"]["message"] == "Ресурс не найден"
+    body: dict[str, Any] = response.json()
+    error: dict[str, Any] = body["error"]
+    assert error["code"] == "not_found"
+    assert error["message"] == "Ресурс не найден"

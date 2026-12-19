@@ -449,8 +449,12 @@ ENVIRONMENT=development           # development | production
 BASE_URL=http://localhost:8080    # Публичный URL для генерации short_url
 CORS_ORIGINS=http://localhost:5173,http://localhost:8080
 
-# Секреты (в продакшене сгенерируйте криптостойкие значения)
+# Секреты и параметры JWT / API-ключей (в продакшене сгенерируйте криптостойкие значения)
 JWT_SECRET_KEY=change-me-super-secret-jwt-key
+JWT_ALGORITHM=HS256
+API_KEY_PREFIX=shrt_
+API_KEY_RANDOM_PART_LENGTH=32
+API_KEY_DISPLAY_LENGTH=12
 IP_HASH_SALT=change-me-random-salt-for-ip-hashing
 ACCESS_TOKEN_EXPIRE_MINUTES=15
 REFRESH_TOKEN_EXPIRE_DAYS=7

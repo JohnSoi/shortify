@@ -1,3 +1,7 @@
+"""
+Асинхронное подключение к PostgreSQL и сессии SQLAlchemy.
+"""
+
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import text
@@ -15,7 +19,7 @@ engine: AsyncEngine = create_async_engine(
     pool_pre_ping=True,
 )
 
-AsyncSessionLocal = async_sessionmaker(
+AsyncSessionLocal: async_sessionmaker[AsyncSession] = async_sessionmaker(
     bind=engine,
     class_=AsyncSession,
     expire_on_commit=False,

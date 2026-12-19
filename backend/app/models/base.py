@@ -4,6 +4,7 @@
 
 import uuid
 from datetime import datetime
+from typing import ClassVar
 
 from sqlalchemy import DateTime, MetaData, func
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -33,7 +34,7 @@ class Base(DeclarativeBase):
         ...     id: Mapped[int] = mapped_column(primary_key=True)
     """
 
-    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+    metadata: ClassVar[MetaData] = MetaData(naming_convention=NAMING_CONVENTION)
 
 
 class UUIDPrimaryKeyMixin:

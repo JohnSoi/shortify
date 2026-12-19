@@ -3,15 +3,15 @@
 """
 
 import re
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from app.core.config import settings
 from app.core.exceptions import InvalidAliasError, InvalidURLError, ReservedAliasError
 
-MAX_URL_LENGTH = 2048
-ALIAS_MIN_LENGTH = 3
-ALIAS_MAX_LENGTH = 32
-ALIAS_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
+MAX_URL_LENGTH: int = 2048
+ALIAS_MIN_LENGTH: int = 3
+ALIAS_MAX_LENGTH: int = 32
+ALIAS_PATTERN: re.Pattern[str] = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
 
 # Зарезервированные пути (в нижнем регистре) — их нельзя занимать под алиасы
 RESERVED_ALIASES: frozenset[str] = frozenset(
@@ -137,7 +137,7 @@ def validate_url(url: str, *, base_url: str | None = None) -> str:
             ...
         app.core.exceptions.InvalidURLError: ...
     """
-    candidate = url.strip()
+    candidate: str = url.strip()
     if not candidate:
         raise InvalidURLError("URL не может быть пустым")
     if len(candidate) > MAX_URL_LENGTH:
@@ -147,7 +147,7 @@ def validate_url(url: str, *, base_url: str | None = None) -> str:
     if any(char.isspace() or ord(char) < 32 for char in candidate):
         raise InvalidURLError("URL не должен содержать пробелы и управляющие символы")
 
-    parsed = urlsplit(candidate)
+    parsed: SplitResult = urlsplit(candidate)
     if parsed.scheme.lower() not in {"http", "https"}:
         raise InvalidURLError("URL должен начинаться с http:// или https://")
     if not parsed.netloc or not parsed.hostname:
@@ -157,8 +157,8 @@ def validate_url(url: str, *, base_url: str | None = None) -> str:
     except ValueError as exc:
         raise InvalidURLError("URL содержит некорректный порт") from exc
 
-    own_base = base_url if base_url is not None else settings.base_url
-    own_host = urlsplit(own_base).hostname
+    own_base: str = base_url if base_url is not None else settings.base_url
+    own_host: str | None = urlsplit(own_base).hostname
     if own_host and parsed.hostname.lower() == own_host.lower():
         raise InvalidURLError("Нельзя создавать ссылку на собственный домен сервиса Shortify")
 

@@ -1,3 +1,7 @@
+"""
+Асинхронный клиент Redis и проверка доступности.
+"""
+
 from typing import Any
 
 from redis.asyncio import Redis

@@ -1,3 +1,7 @@
+"""
+ORM-модель события клика по короткой ссылке.
+"""
+
 from __future__ import annotations
 
 import uuid

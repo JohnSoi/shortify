@@ -1,3 +1,7 @@
+"""
+ORM-модель короткой ссылки.
+"""
+
 from __future__ import annotations
 
 import uuid

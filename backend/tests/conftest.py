@@ -1,3 +1,7 @@
+"""
+Общие фикстуры pytest для тестов бэкенда.
+"""
+
 from collections.abc import Iterator
 
 import pytest

@@ -1,15 +1,20 @@
+"""
+Точка входа FastAPI-приложения Shortify.
+"""
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1.health import router as health_router
-from app.api.v1.router import api_router
-from app.core.config import settings
-from app.core.database import dispose_database
-from app.core.exceptions import register_exception_handlers
-from app.core.redis import close_redis
+from app.api.v1 import api_router, health_router
+from app.core import (
+    close_redis,
+    dispose_database,
+    register_exception_handlers,
+    settings,
+)
 
 
 @asynccontextmanager
@@ -53,7 +58,7 @@ def create_app() -> FastAPI:
         >>> app.title
         'Shortify'
     """
-    app = FastAPI(
+    app: FastAPI = FastAPI(
         title=settings.app_name,
         version="0.1.0",
         lifespan=lifespan,
@@ -74,4 +79,4 @@ def create_app() -> FastAPI:
     return app
 
 
-app = create_app()
+app: FastAPI = create_app()

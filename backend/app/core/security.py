@@ -18,13 +18,7 @@ from app.core.exceptions import ExpiredTokenError, TokenError
 
 TokenType = Literal["access", "refresh"]
 
-JWT_ALGORITHM = "HS256"
-
-API_KEY_PREFIX = "shrt_"
-API_KEY_RANDOM_PART_LENGTH = 32
-API_KEY_DISPLAY_LENGTH = 12
-
-_password_hasher = PasswordHash((Argon2Hasher(),))
+_password_hasher: PasswordHash = PasswordHash((Argon2Hasher(),))
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,8 +116,8 @@ def _create_token(
     """
     Создаёт подписанный JWT с обязательным набором claims.
     """
-    now = datetime.now(UTC)
-    expires_at = now + (expires_delta if expires_delta is not None else default_ttl)
+    now: datetime = datetime.now(UTC)
+    expires_at: datetime = now + (expires_delta if expires_delta is not None else default_ttl)
     payload: dict[str, Any] = {
         "sub": str(subject),
         "type": token_type,
@@ -131,7 +125,7 @@ def _create_token(
         "iat": now,
         "exp": expires_at,
     }
-    return jwt.encode(payload, settings.jwt_secret_key, algorithm=JWT_ALGORITHM)
+    return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 
 def create_access_token(
@@ -159,11 +153,12 @@ def create_access_token(
         >>> isinstance(token, str)
         True
     """
+    ttl: timedelta = timedelta(minutes=settings.access_token_expire_minutes)
     return _create_token(
         subject,
         token_type="access",
         expires_delta=expires_delta,
-        default_ttl=timedelta(minutes=settings.access_token_expire_minutes),
+        default_ttl=ttl,
     )
 
 
@@ -193,11 +188,12 @@ def create_refresh_token(
         >>> payload.token_type
         'refresh'
     """
+    ttl: timedelta = timedelta(days=settings.refresh_token_expire_days)
     return _create_token(
         subject,
         token_type="refresh",
         expires_delta=expires_delta,
-        default_ttl=timedelta(days=settings.refresh_token_expire_days),
+        default_ttl=ttl,
     )
 
 
@@ -230,10 +226,10 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPay
         True
     """
     try:
-        claims = jwt.decode(
+        claims: dict[str, Any] = jwt.decode(
             token,
             settings.jwt_secret_key,
-            algorithms=[JWT_ALGORITHM],
+            algorithms=[settings.jwt_algorithm],
             options={"require": ["sub", "type", "jti", "iat", "exp"]},
         )
     except jwt.ExpiredSignatureError as exc:
@@ -241,11 +237,11 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPay
     except jwt.InvalidTokenError as exc:
         raise TokenError() from exc
 
-    raw_sub = claims.get("sub")
-    raw_type = claims.get("type")
-    raw_jti = claims.get("jti")
-    raw_iat = claims.get("iat")
-    raw_exp = claims.get("exp")
+    raw_sub: object = claims.get("sub")
+    raw_type: object = claims.get("type")
+    raw_jti: object = claims.get("jti")
+    raw_iat: object = claims.get("iat")
+    raw_exp: object = claims.get("exp")
 
     if (
         not isinstance(raw_sub, str)
@@ -260,18 +256,20 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPay
     if expected_type is not None and raw_type != expected_type:
         raise TokenError("Неверный тип токена")
 
+    user_id: uuid.UUID
     try:
         user_id = uuid.UUID(raw_sub)
     except ValueError as exc:
         raise TokenError("Некорректный идентификатор пользователя в токене") from exc
 
-    return TokenPayload(
+    payload: TokenPayload = TokenPayload(
         user_id=user_id,
         token_type=cast(TokenType, raw_type),
         jti=raw_jti,
         issued_at=datetime.fromtimestamp(raw_iat, tz=UTC),
         expires_at=datetime.fromtimestamp(raw_exp, tz=UTC),
     )
+    return payload
 
 
 def generate_api_key() -> str:
@@ -282,8 +280,9 @@ def generate_api_key() -> str:
         str: Ключ формата ``shrt_<32 символа>`` (всего 37 символов).
 
     Notes:
-        Используется ``secrets.token_urlsafe(24)`` — 24 случайных байта
-        дают ровно 32 URL-safe base64-символа (алфавит ``A-Za-z0-9_-``).
+        Длина случайной части и префикс задаются полями
+        ``settings.api_key_prefix`` и ``settings.api_key_random_part_length``.
+        Используется URL-safe алфавит ``A-Za-z0-9_-``.
 
     Examples:
         >>> key = generate_api_key()
@@ -292,7 +291,9 @@ def generate_api_key() -> str:
         >>> len(key)
         37
     """
-    return f"{API_KEY_PREFIX}{secrets.token_urlsafe(24)}"
+    length: int = settings.api_key_random_part_length
+    random_part: str = secrets.token_urlsafe(length)[:length]
+    return f"{settings.api_key_prefix}{random_part}"
 
 
 def extract_api_key_prefix(api_key: str) -> str:
@@ -303,7 +304,8 @@ def extract_api_key_prefix(api_key: str) -> str:
         api_key: Полный секретный API-ключ.
 
     Returns:
-        str: Первые 12 символов ключа (``shrt_`` и 8 случайных символов).
+        str: Первые ``settings.api_key_display_length`` символов ключа
+        (по умолчанию ``shrt_`` и 8 случайных символов).
 
     Notes:
         Префикс не является секретом и служит только для идентификации
@@ -313,7 +315,8 @@ def extract_api_key_prefix(api_key: str) -> str:
         >>> extract_api_key_prefix("shrt_abcdefghijklmnopqrstuvwxyz012345")
         'shrt_abcdefgh'
     """
-    return api_key[:API_KEY_DISPLAY_LENGTH]
+    prefix: str = api_key[: settings.api_key_display_length]
+    return prefix
 
 
 def hash_api_key(api_key: str) -> str:
@@ -335,7 +338,8 @@ def hash_api_key(api_key: str) -> str:
         >>> len(digest)
         64
     """
-    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    digest: str = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    return digest
 
 
 def hash_ip_address(ip_address: str, *, salt: str | None = None) -> str:
@@ -361,9 +365,10 @@ def hash_ip_address(ip_address: str, *, salt: str | None = None) -> str:
         >>> "203.0.113.10" in digest
         False
     """
-    effective_salt = salt if salt is not None else settings.ip_hash_salt
-    raw = f"{effective_salt}:{ip_address}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    effective_salt: str = salt if salt is not None else settings.ip_hash_salt
+    raw: str = f"{effective_salt}:{ip_address}"
+    digest: str = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return digest
 
 
 def compute_visitor_hash(
@@ -397,9 +402,10 @@ def compute_visitor_hash(
         >>> digest == compute_visitor_hash("203.0.113.10", "Mozilla/5.0")
         True
     """
-    day = on_date if on_date is not None else datetime.now(UTC).date()
-    daily_salt = hashlib.sha256(
+    day: date = on_date if on_date is not None else datetime.now(UTC).date()
+    daily_salt: str = hashlib.sha256(
         f"{settings.ip_hash_salt}:{day.isoformat()}".encode()
     ).hexdigest()
-    raw = f"{daily_salt}:{ip_address}:{user_agent}"
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    raw: str = f"{daily_salt}:{ip_address}:{user_agent}"
+    digest: str = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return digest

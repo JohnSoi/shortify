@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-logger = logging.getLogger(__name__)
+logger: logging.Logger = logging.getLogger(__name__)
 
 
 class AppError(Exception):
@@ -71,12 +71,11 @@ class AppError(Exception):
             >>> error.status_code
             400
         """
-        self.message = message if message is not None else self.default_message
-        if error_code is not None:
-            self.error_code = error_code
-        if status_code is not None:
-            self.status_code = status_code
-        self.details = details
+        self.message: str = message if message is not None else self.default_message
+        self.error_code: str | None = error_code if error_code is not None else type(self).error_code
+
+        self.status_code: int | None = status_code if status_code is not None else type(self).status_code
+        self.details: Any = details
         super().__init__(self.message)
 
 
@@ -89,9 +88,9 @@ class InvalidURLError(AppError):
         запрещённую схему, не имеет домена или ведёт на собственный хост.
     """
 
-    status_code = 422
-    error_code = "invalid_url"
-    default_message = "Некорректный URL"
+    status_code: int = 422
+    error_code: str = "invalid_url"
+    default_message: str = "Некорректный URL"
 
 
 class InvalidAliasError(AppError):
@@ -102,9 +101,9 @@ class InvalidAliasError(AppError):
         Возникает при несоответствии формату ``^[a-zA-Z0-9_-]{3,32}$``.
     """
 
-    status_code = 422
-    error_code = "invalid_alias"
-    default_message = "Некорректный алиас"
+    status_code: int = 422
+    error_code: str = "invalid_alias"
+    default_message: str = "Некорректный алиас"
 
 
 class ReservedAliasError(AppError):
@@ -116,9 +115,9 @@ class ReservedAliasError(AppError):
         занимать под короткие ссылки.
     """
 
-    status_code = 422
-    error_code = "reserved_alias"
-    default_message = "Алиас зарезервирован"
+    status_code: int = 422
+    error_code: str = "reserved_alias"
+    default_message: str = "Алиас зарезервирован"
 
 
 class TokenError(AppError):
@@ -129,9 +128,9 @@ class TokenError(AppError):
         Возвращает HTTP 401 и код ``invalid_token``.
     """
 
-    status_code = 401
-    error_code = "invalid_token"
-    default_message = "Некорректный токен"
+    status_code: int = 401
+    error_code: str = "invalid_token"
+    default_message: str = "Некорректный токен"
 
 
 class ExpiredTokenError(TokenError):
@@ -143,8 +142,8 @@ class ExpiredTokenError(TokenError):
         ``token_expired``, чтобы клиент мог отличить истёкший токен.
     """
 
-    error_code = "token_expired"
-    default_message = "Срок действия токена истёк"
+    error_code: str = "token_expired"
+    default_message: str = "Срок действия токена истёк"
 
 
 class UnauthorizedError(AppError):
@@ -155,9 +154,9 @@ class UnauthorizedError(AppError):
         Возвращает HTTP 401 и код ``unauthorized``.
     """
 
-    status_code = 401
-    error_code = "unauthorized"
-    default_message = "Требуется авторизация"
+    status_code: int = 401
+    error_code: str = "unauthorized"
+    default_message: str = "Требуется авторизация"
 
 
 class ForbiddenError(AppError):
@@ -168,9 +167,9 @@ class ForbiddenError(AppError):
         Возвращает HTTP 403 и код ``forbidden``.
     """
 
-    status_code = 403
-    error_code = "forbidden"
-    default_message = "Доступ запрещён"
+    status_code: int = 403
+    error_code: str = "forbidden"
+    default_message: str = "Доступ запрещён"
 
 
 class NotFoundError(AppError):
@@ -181,9 +180,9 @@ class NotFoundError(AppError):
         Возвращает HTTP 404 и код ``not_found``.
     """
 
-    status_code = 404
-    error_code = "not_found"
-    default_message = "Ресурс не найден"
+    status_code: int = 404
+    error_code: str = "not_found"
+    default_message: str = "Ресурс не найден"
 
 
 class ConflictError(AppError):
@@ -194,9 +193,9 @@ class ConflictError(AppError):
         Возвращает HTTP 409 и код ``conflict``.
     """
 
-    status_code = 409
-    error_code = "conflict"
-    default_message = "Конфликт данных"
+    status_code: int = 409
+    error_code: str = "conflict"
+    default_message: str = "Конфликт данных"
 
 
 class RateLimitExceededError(AppError):
@@ -209,9 +208,9 @@ class RateLimitExceededError(AppError):
         rate limiter'а.
     """
 
-    status_code = 429
-    error_code = "rate_limit_exceeded"
-    default_message = "Слишком много запросов"
+    status_code: int = 429
+    error_code: str = "rate_limit_exceeded"
+    default_message: str = "Слишком много запросов"
 
 
 _HTTP_ERROR_DEFAULTS: dict[int, tuple[str, str]] = {
@@ -225,7 +224,7 @@ _HTTP_ERROR_DEFAULTS: dict[int, tuple[str, str]] = {
     429: ("too_many_requests", "Слишком много запросов"),
 }
 
-_DEFAULT_HTTP_DETAILS = {"Not Found", "Method Not Allowed", "Bad Request"}
+_DEFAULT_HTTP_DETAILS: set[str] = {"Not Found", "Method Not Allowed", "Bad Request"}
 
 
 def _error_response(
@@ -238,7 +237,7 @@ def _error_response(
     """
     Формирует JSON-ответ единого формата ошибки.
     """
-    content = {
+    content: dict[str, Any] = {
         "error": {
             "code": error_code,
             "message": message,
@@ -252,12 +251,15 @@ def _resolve_http_error(status_code: int, detail: Any) -> tuple[str, str]:
     """
     Подбирает код и сообщение для стандартного HTTP-исключения Starlette.
     """
-    default_code, default_message = _HTTP_ERROR_DEFAULTS.get(
+    defaults: tuple[str, str] = _HTTP_ERROR_DEFAULTS.get(
         status_code,
         ("http_error", "Ошибка запроса"),
     )
+    default_code, default_message = defaults
+
     if isinstance(detail, str) and detail and detail not in _DEFAULT_HTTP_DETAILS:
         return default_code, detail
+
     return default_code, default_message
 
 
@@ -296,8 +298,10 @@ async def _http_exception_handler(_request: Request, exc: Exception) -> JSONResp
     """
     if not isinstance(exc, StarletteHTTPException):
         return _error_response(500, "internal_error", "Внутренняя ошибка сервера")
-    code, message = _resolve_http_error(exc.status_code, exc.detail)
-    headers = dict(exc.headers) if exc.headers else None
+
+    resolved: tuple[str, str] = _resolve_http_error(exc.status_code, exc.detail)
+    code, message = resolved
+    headers: dict[str, str] | None = dict(exc.headers) if exc.headers else None
     return _error_response(exc.status_code, code, message, headers=headers)
 
 

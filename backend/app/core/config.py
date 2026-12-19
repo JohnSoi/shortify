@@ -1,4 +1,9 @@
+"""
+Конфигурация приложения на основе pydantic-settings.
+"""
+
 from functools import lru_cache
+from typing import ClassVar
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,7 +17,7 @@ class Settings(BaseSettings):
         ``../.env`` (пути указаны относительно рабочего каталога запуска).
     """
 
-    model_config = SettingsConfigDict(
+    model_config: ClassVar[SettingsConfigDict] = SettingsConfigDict(
         env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
@@ -25,6 +30,10 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://localhost:8080"
 
     jwt_secret_key: str = "change-me-super-secret-jwt-key-min-32-chars-long"
+    jwt_algorithm: str = "HS256"
+    api_key_prefix: str = "shrt_"
+    api_key_random_part_length: int = 32
+    api_key_display_length: int = 12
     ip_hash_salt: str = "change-me-random-salt-for-ip-hashing"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
@@ -103,4 +112,4 @@ def get_settings() -> Settings:
     return Settings()
 
 
-settings = get_settings()
+settings: Settings = get_settings()

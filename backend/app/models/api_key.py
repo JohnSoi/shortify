@@ -1,3 +1,7 @@
+"""
+ORM-модель API-ключа пользователя.
+"""
+
 from __future__ import annotations
 
 import uuid

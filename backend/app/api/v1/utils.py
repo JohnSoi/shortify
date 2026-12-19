@@ -1,9 +1,13 @@
+"""
+Вспомогательные утилиты API v1.
+"""
+
 from pathlib import Path
 
-from app.core.config import settings
+from app.core import settings
 
 
-def _is_geoip_available() -> bool:
+def is_geoip_available() -> bool:
     """
     Проверяет наличие файла локальной базы GeoLite2 без его загрузки.
 
@@ -14,7 +18,11 @@ def _is_geoip_available() -> bool:
     Notes:
         Файл базы не открывается, поэтому проверка не создаёт нагрузку и
         безопасна при отсутствии GeoLite2.
+
+    Examples:
+        >>> is_geoip_available()
+        False
     """
-    path = settings.geoip_db_path
+    path: str = settings.geoip_db_path
 
     return bool(path) and Path(path).is_file()
