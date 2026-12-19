@@ -1,0 +1,84 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app.api.v1.health as health_module
+from app.core.config import settings
+
+
+@pytest.fixture
+def healthy_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Подменяет проверки БД и Redis, чтобы тесты не зависели от Docker-сервисов."""
+
+    async def fake_check_database() -> bool:
+        return True
+
+    async def fake_check_redis() -> bool:
+        return True
+
+    monkeypatch.setattr(health_module, "check_database", fake_check_database)
+    monkeypatch.setattr(health_module, "check_redis", fake_check_redis)
+
+
+def test_health_ok(
+    client: TestClient,
+    healthy_dependencies: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """При доступных зависимостях /health возвращает 200 и статус ok."""
+    missing_geoip = tmp_path / "missing.mmdb"
+    monkeypatch.setattr(settings, "geoip_db_path", str(missing_geoip))
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "db": "ok",
+        "redis": "ok",
+        "geoip": False,
+    }
+
+
+def test_health_reports_geoip_available(
+    client: TestClient,
+    healthy_dependencies: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Флаг geoip становится true, если файл базы присутствует."""
+    geoip_file = tmp_path / "GeoLite2-City.mmdb"
+    geoip_file.write_bytes(b"stub")
+    monkeypatch.setattr(settings, "geoip_db_path", str(geoip_file))
+
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json()["geoip"] is True
+
+
+def test_health_degraded_when_dependencies_fail(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """При недоступной БД или Redis /health возвращает 503."""
+
+    async def fake_check_database() -> bool:
+        return False
+
+    async def fake_check_redis() -> bool:
+        return False
+
+    monkeypatch.setattr(health_module, "check_database", fake_check_database)
+    monkeypatch.setattr(health_module, "check_redis", fake_check_redis)
+
+    response = client.get("/health")
+
+    assert response.status_code == 503
+    body = response.json()
+    assert body["status"] == "error"
+    assert body["db"] == "error"
+    assert body["redis"] == "error"
+    assert isinstance(body["geoip"], bool)
