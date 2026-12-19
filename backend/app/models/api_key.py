@@ -12,10 +12,10 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, String, false, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base, UUIDPrimaryKeyMixin
+from .base import Base, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
-    from app.models.user import User
+    from .user import User
 
 
 class ApiKey(UUIDPrimaryKeyMixin, Base):

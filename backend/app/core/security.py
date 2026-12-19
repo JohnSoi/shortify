@@ -5,55 +5,20 @@
 import hashlib
 import secrets
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import jwt
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 
-from app.core.config import settings
-from app.core.exceptions import ExpiredTokenError, TokenError
-
-TokenType = Literal["access", "refresh"]
+from .config import settings
+from .consts import UTF8_ENCODING
+from .exceptions import ExpiredTokenError, TokenError
+from .schemas import TokenPayload
+from .types import TokenType
 
 _password_hasher: PasswordHash = PasswordHash((Argon2Hasher(),))
-
-
-@dataclass(frozen=True, slots=True)
-class TokenPayload:
-    """
-    Разобранное и проверенное содержимое JWT-токена.
-
-    Attributes:
-        user_id: Идентификатор пользователя из claim ``sub``.
-        token_type: Тип токена: ``access`` или ``refresh``.
-        jti: Уникальный идентификатор токена (для refresh хранится в Redis).
-        issued_at: Время выпуска токена (UTC).
-        expires_at: Время истечения токена (UTC).
-
-    Notes:
-        Создаётся только функцией ``decode_token`` после проверки подписи,
-        срока действия и обязательных claims.
-
-    Examples:
-        >>> payload = TokenPayload(
-        ...     user_id=uuid.uuid4(),
-        ...     token_type="access",
-        ...     jti="abc",
-        ...     issued_at=datetime.now(UTC),
-        ...     expires_at=datetime.now(UTC),
-        ... )
-        >>> payload.token_type
-        'access'
-    """
-
-    user_id: uuid.UUID
-    token_type: TokenType
-    jti: str
-    issued_at: datetime
-    expires_at: datetime
 
 
 def hash_password(password: str) -> str:
@@ -257,6 +222,7 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPay
         raise TokenError("Неверный тип токена")
 
     user_id: uuid.UUID
+
     try:
         user_id = uuid.UUID(raw_sub)
     except ValueError as exc:
@@ -338,7 +304,7 @@ def hash_api_key(api_key: str) -> str:
         >>> len(digest)
         64
     """
-    digest: str = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    digest: str = hashlib.sha256(api_key.encode(UTF8_ENCODING)).hexdigest()
     return digest
 
 
@@ -367,7 +333,7 @@ def hash_ip_address(ip_address: str, *, salt: str | None = None) -> str:
     """
     effective_salt: str = salt if salt is not None else settings.ip_hash_salt
     raw: str = f"{effective_salt}:{ip_address}"
-    digest: str = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    digest: str = hashlib.sha256(raw.encode(UTF8_ENCODING)).hexdigest()
     return digest
 
 
@@ -403,9 +369,7 @@ def compute_visitor_hash(
         True
     """
     day: date = on_date if on_date is not None else datetime.now(UTC).date()
-    daily_salt: str = hashlib.sha256(
-        f"{settings.ip_hash_salt}:{day.isoformat()}".encode()
-    ).hexdigest()
+    daily_salt: str = hashlib.sha256(f"{settings.ip_hash_salt}:{day.isoformat()}".encode()).hexdigest()
     raw: str = f"{daily_salt}:{ip_address}:{user_agent}"
-    digest: str = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    digest: str = hashlib.sha256(raw.encode(UTF8_ENCODING)).hexdigest()
     return digest

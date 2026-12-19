@@ -22,10 +22,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base
+from .base import Base
 
 if TYPE_CHECKING:
-    from app.models.link import Link
+    from .link import Link
 
 
 class ClickEvent(Base):
@@ -64,8 +64,7 @@ class ClickEvent(Base):
     __tablename__ = "click_events"
     __table_args__ = (
         CheckConstraint(
-            "device_type IS NULL OR "
-            "device_type IN ('desktop', 'mobile', 'tablet', 'bot', 'other')",
+            "device_type IS NULL OR device_type IN ('desktop', 'mobile', 'tablet', 'bot', 'other')",
             name="device_type_valid",
         ),
     )

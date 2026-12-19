@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import status
 from fastapi.testclient import TestClient
 
 import app.core as core
@@ -42,7 +43,7 @@ def test_health_ok(
 
     response: Any = client.get("/health")
 
-    assert response.status_code == 200
+    assert response.status_code == status.HTTP_200_OK
     assert response.json() == {
         "status": "ok",
         "db": "ok",
@@ -66,7 +67,7 @@ def test_health_reports_geoip_available(
 
     response: Any = client.get("/health")
 
-    assert response.status_code == 200
+    assert response.status_code == status.HTTP_200_OK
     assert response.json()["geoip"] is True
 
 
@@ -89,7 +90,7 @@ def test_health_degraded_when_dependencies_fail(
 
     response: Any = client.get("/health")
 
-    assert response.status_code == 503
+    assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
     body: dict[str, object] = response.json()
     assert body["status"] == "error"
     assert body["db"] == "error"

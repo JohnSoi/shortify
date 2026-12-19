@@ -64,6 +64,27 @@
   ```
 - Пустые коллекции и `None`-значения аннотируем явно: `items: list[str] = []`, `value: str | None = None`. Для заведомо динамических данных используем `Any` осознанно.
 
+### Линтер и форматирование
+- **Длина строки в Python — 120 символов** (`[tool.ruff] line-length = 120` в `backend/pyproject.toml`).
+- После изменений запускаем `ruff format .`, `ruff check .`, `mypy app tests`, `pytest`.
+
+### HTTP-статусы и константы
+- **HTTP-статусы берём только из `fastapi.status`** (`status.HTTP_404_NOT_FOUND`, `status.HTTP_422_UNPROCESSABLE_CONTENT` и т. д.), не пишем числа в коде и тестах.
+- **Константы храним в отдельном `consts.py`** (для ядра — `app/core/consts.py`, для моделей — `app/models/consts.py`; при необходимости — в своём пакете). Имена констант — без ведущего подчёркивания (`HTTP_ERROR_DEFAULTS`, `DEFAULT_HTTP_DETAILS`, `RESERVED_ALIASES`).
+- Общие строковые константы (например, кодировка `UTF8_ENCODING = "utf-8"`) выносим в `app/core/consts.py` и переиспользуем.
+- Настраиваемые параметры (JWT, API-ключи, TTL, лимиты) — в `Settings`, а не в `consts.py`.
+
+### Разделение модулей внутри пакета
+- `consts.py` — константы пакета.
+- `types.py` — пользовательские типы и type alias'ы (например, `TokenType` в `app/core/types.py`).
+- `schemas.py` — схемы данных (например, `TokenPayload` в `app/core/schemas.py`).
+- `exceptions.py` — только классы исключений (в каждом пакете свой файл при необходимости).
+- `utils.py` — служебные функции и обработчики (например, `register_exception_handlers` и обработчики ошибок в `app/core/utils.py`); в `exceptions.py` их не держим.
+- `config.py` — `Settings` и зависящие от окружения параметры.
+
+### Форматирование условий
+- **До блока `if` / `elif` / `else` и после него всегда оставляем пустую строку** (кроме случаев, когда блок — самая первая или самая последняя конструкция функции; после докстринга перед первым `if` — пустая строка). Эталон — `resolve_http_error` в `app/core/utils.py`.
+
 ### Конфигурация (обязательно)
 - **Не хардкодим настраиваемые константы в модулях.** Алгоритм JWT, префикс и длины API-ключей, TTL, лимиты, соли и прочие параметры окружения храним в `Settings` (`app/core/config.py`) и документируем в `.env.example` / `.env` / `spec.md`.
 - В коде обращаемся к ним через `settings.<имя_поля>` (например, `settings.jwt_algorithm`, `settings.api_key_prefix`, `settings.api_key_random_part_length`, `settings.api_key_display_length`).
@@ -77,7 +98,8 @@
   а не `from app.core.config import settings` / `from app.core.security import hash_password`.
 - В `__init__.py` публичный API явно перечисляется в `__all__`.
 - **Реэкспортируем только реально используемый за пределами пакета функционал.** Внутренние модули и схемы (например, `app.api.v1.health`, `HealthResponse`) наружу не выводятся, если их не используют другие пакеты/`app.main`/`alembic`.
-- Внутри одного пакета модули могут импортировать соседние модули напрямую; правило относится к внешним потребителям (другие пакеты, `app.main`, `alembic/env.py`, тесты).
+- Внутри одного пакета модули импортируют соседние модули **только относительными импортами**: `from .consts import UTF8_ENCODING`, `from .config import settings`, а не `from app.core.consts import ...`. Абсолютные импорты `from app.<package> import ...` используются только внешними потребителями (другие пакеты, `app.main`, `alembic/env.py`, тесты).
+- Правило относится к внешним потребителям (другие пакеты, `app.main`, `alembic/env.py`, тесты).
 - Актуальные примеры: `app/core/__init__.py`, `app/models/__init__.py`, `app/api/v1/__init__.py`.
 
 ### Структура кода и читаемость
@@ -131,6 +153,14 @@
   - Все переменные типизируются явно (локальные, константы, атрибуты); для распаковки кортежей типизируется результат или переменные объявляются заранее.
   - Пакетные импорты: функционал, используемый за пределами пакета, реэкспортируется в `__init__.py` (с `__all__`) и импортируется только из пакета, не из модуля. Наружу выводится только реально используемый функционал: `health` и `HealthResponse` — внутренние для `app.api.v1`, поэтому в `app/api/v1/__init__.py` остались только `api_router` и `health_router`. В `app/core/__init__.py` оставлены только реально импортируемые снаружи сущности; `app.models` экспортирует только `Base` и модели.
   - Конфигурационные параметры (`JWT_ALGORITHM`, `API_KEY_PREFIX`, `API_KEY_RANDOM_PART_LENGTH`, `API_KEY_DISPLAY_LENGTH`) перенесены из `security.py` в `Settings` (`jwt_algorithm`, `api_key_prefix`, `api_key_random_part_length`, `api_key_display_length`) и добавлены в `.env.example` / `.env` / `spec.md`; в коде используются через `settings.*`.
+- **2026-12-19 — Этап 1.1 (приведение структуры core к правилам):**
+  - Длина строки увеличена до 120, код отформатирован `ruff format`.
+  - Все HTTP-статусы переведены на `fastapi.status` (включая `status.HTTP_422_UNPROCESSABLE_CONTENT`).
+  - Созданы `app/core/consts.py` (`UTF8_ENCODING`, `HTTP_ERROR_DEFAULTS`, `DEFAULT_HTTP_DETAILS`, `RESERVED_ALIASES`, URL/alias-константы, коды/сообщения ошибок), `app/core/types.py` (`TokenType`), `app/core/schemas.py` (`TokenPayload`), `app/core/utils.py` (утилиты формирования ошибок и `register_exception_handlers`), `app/models/consts.py` (`NAMING_CONVENTION`).
+  - `app/core/exceptions.py` теперь содержит только классы исключений; служебные функции вынесены в `app/core/utils.py`; константы без ведущего `_`.
+  - Кодировка `"utf-8"` заменена на `UTF8_ENCODING` из `app/core/consts.py`.
+  - Введено правило пустой строки до и после блоков `if`/`elif`/`else`.
+  - Внутри пакетов все соседние модули импортируются относительными импортами (`from .consts import ...`, `from .config import ...`); абсолютные `from app.<package>.<module>` внутри пакета запрещены.
 - **2026-12-19 — Выбор HTTP-клиента:** на фронтенде зафиксирован `axios` (вместо альтернативы с `fetch`).
 - **2026-12-19 — Гранулярность миграций:** решено создавать отдельную миграцию Alembic на каждую таблицу ради независимого отката изменений.
 - **2026-12-19 — Этап 0 (инфраструктура):**

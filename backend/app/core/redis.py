@@ -6,12 +6,13 @@ from typing import Any
 
 from redis.asyncio import Redis
 
-from app.core.config import settings
+from .config import settings
+from .consts import UTF8_ENCODING
 
 redis_client: Any = Redis.from_url(
     settings.redis_url,
     decode_responses=True,
-    encoding="utf-8",
+    encoding=UTF8_ENCODING,
 )
 
 

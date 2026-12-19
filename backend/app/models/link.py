@@ -25,11 +25,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from .base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
-    from app.models.click_event import ClickEvent
-    from app.models.user import User
+    from .click_event import ClickEvent
+    from .user import User
 
 
 class Link(UUIDPrimaryKeyMixin, TimestampMixin, Base):

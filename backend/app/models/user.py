@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Boolean, String, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from .base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
-    from app.models.api_key import ApiKey
-    from app.models.link import Link
+    from .api_key import ApiKey
+    from .link import Link
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):

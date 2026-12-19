@@ -4,7 +4,7 @@
 
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, status
 from fastapi.testclient import TestClient
 
 from app.core import InvalidURLError, register_exception_handlers
@@ -41,7 +41,7 @@ def test_domain_error_format() -> None:
     with TestClient(test_app, raise_server_exceptions=False) as client:
         response: Any = client.get("/domain-error")
 
-    assert response.status_code == 422
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     assert response.json() == {
         "error": {
             "code": "invalid_url",
@@ -60,7 +60,7 @@ def test_request_validation_error_format() -> None:
     with TestClient(test_app) as client:
         response: Any = client.get("/validate", params={"count": "not-a-number"})
 
-    assert response.status_code == 422
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
     body: dict[str, Any] = response.json()
     error: dict[str, Any] = body["error"]
     assert error["code"] == "validation_error"
@@ -78,7 +78,7 @@ def test_http_exception_format() -> None:
     with TestClient(test_app) as client:
         response: Any = client.get("/missing-route")
 
-    assert response.status_code == 404
+    assert response.status_code == status.HTTP_404_NOT_FOUND
     body: dict[str, Any] = response.json()
     error: dict[str, Any] = body["error"]
     assert error["code"] == "not_found"
@@ -95,7 +95,7 @@ def test_unhandled_exception_format() -> None:
     with TestClient(test_app, raise_server_exceptions=False) as client:
         response: Any = client.get("/crash")
 
-    assert response.status_code == 500
+    assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
     assert response.json() == {
         "error": {
             "code": "internal_error",
@@ -111,7 +111,7 @@ def test_main_app_uses_unified_404_format(client: TestClient) -> None:
     """
     response: Any = client.get("/api/v1/unknown")
 
-    assert response.status_code == 404
+    assert response.status_code == status.HTTP_404_NOT_FOUND
     body: dict[str, Any] = response.json()
     error: dict[str, Any] = body["error"]
     assert error["code"] == "not_found"

@@ -2,46 +2,18 @@
 Правила валидации URL и пользовательских алиасов коротких ссылок.
 """
 
-import re
 from urllib.parse import SplitResult, urlsplit
 
-from app.core.config import settings
-from app.core.exceptions import InvalidAliasError, InvalidURLError, ReservedAliasError
-
-MAX_URL_LENGTH: int = 2048
-ALIAS_MIN_LENGTH: int = 3
-ALIAS_MAX_LENGTH: int = 32
-ALIAS_PATTERN: re.Pattern[str] = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
-
-# Зарезервированные пути (в нижнем регистре) — их нельзя занимать под алиасы
-RESERVED_ALIASES: frozenset[str] = frozenset(
-    {
-        "api",
-        "mcp",
-        "docs",
-        "redoc",
-        "openapi.json",
-        "health",
-        "ready",
-        "login",
-        "register",
-        "logout",
-        "dashboard",
-        "links",
-        "keys",
-        "settings",
-        "analytics",
-        "p",
-        "expired",
-        "404",
-        "assets",
-        "static",
-        "favicon.ico",
-        "robots.txt",
-        "sitemap.xml",
-        "admin",
-    }
+from .config import settings
+from .consts import (
+    ALIAS_MAX_LENGTH,
+    ALIAS_MIN_LENGTH,
+    ALIAS_PATTERN,
+    ALLOWED_URL_SCHEMES,
+    MAX_URL_LENGTH,
+    RESERVED_ALIASES,
 )
+from .exceptions import InvalidAliasError, InvalidURLError, ReservedAliasError
 
 
 def is_reserved_alias(alias: str) -> bool:
@@ -96,13 +68,16 @@ def validate_alias(alias: str) -> str:
             ...
         app.core.exceptions.ReservedAliasError: ...
     """
+
     if is_reserved_alias(alias):
         raise ReservedAliasError(f"Алиас «{alias}» зарезервирован")
+
     if ALIAS_PATTERN.fullmatch(alias) is None:
         raise InvalidAliasError(
             f"Алиас должен содержать от {ALIAS_MIN_LENGTH} до {ALIAS_MAX_LENGTH} "
             "символов: латинские буквы, цифры, дефис или подчёркивание"
         )
+
     return alias
 
 
@@ -138,28 +113,33 @@ def validate_url(url: str, *, base_url: str | None = None) -> str:
         app.core.exceptions.InvalidURLError: ...
     """
     candidate: str = url.strip()
+
     if not candidate:
         raise InvalidURLError("URL не может быть пустым")
+
     if len(candidate) > MAX_URL_LENGTH:
-        raise InvalidURLError(
-            f"Длина URL не должна превышать {MAX_URL_LENGTH} символов"
-        )
+        raise InvalidURLError(f"Длина URL не должна превышать {MAX_URL_LENGTH} символов")
+
     if any(char.isspace() or ord(char) < 32 for char in candidate):
         raise InvalidURLError("URL не должен содержать пробелы и управляющие символы")
 
     parsed: SplitResult = urlsplit(candidate)
-    if parsed.scheme.lower() not in {"http", "https"}:
+
+    if parsed.scheme.lower() not in ALLOWED_URL_SCHEMES:
         raise InvalidURLError("URL должен начинаться с http:// или https://")
+
     if not parsed.netloc or not parsed.hostname:
         raise InvalidURLError("URL должен содержать домен")
+
     try:
         _ = parsed.port
     except ValueError as exc:
         raise InvalidURLError("URL содержит некорректный порт") from exc
 
-    own_base: str = base_url if base_url is not None else settings.base_url
-    own_host: str | None = urlsplit(own_base).hostname
-    if own_host and parsed.hostname.lower() == own_host.lower():
+    own_base: str | None = base_url if base_url is not None else settings.base_url
+    own_host: str = (urlsplit(own_base).hostname if own_base else "") or ""
+
+    if own_host and (parsed.hostname or "").lower() == own_host.lower():
         raise InvalidURLError("Нельзя создавать ссылку на собственный домен сервиса Shortify")
 
     return candidate

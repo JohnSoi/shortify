@@ -63,9 +63,7 @@ def test_access_token_roundtrip() -> None:
     assert payload.token_type == "access"
     assert payload.jti
     assert payload.expires_at > payload.issued_at
-    assert payload.expires_at - payload.issued_at == timedelta(
-        minutes=settings.access_token_expire_minutes
-    )
+    assert payload.expires_at - payload.issued_at == timedelta(minutes=settings.access_token_expire_minutes)
 
 
 def test_refresh_token_roundtrip_and_type_mismatch() -> None:
@@ -79,9 +77,7 @@ def test_refresh_token_roundtrip_and_type_mismatch() -> None:
 
     assert payload.user_id == user_id
     assert payload.token_type == "refresh"
-    assert payload.expires_at - payload.issued_at == timedelta(
-        days=settings.refresh_token_expire_days
-    )
+    assert payload.expires_at - payload.issued_at == timedelta(days=settings.refresh_token_expire_days)
 
     with pytest.raises(TokenError):
         decode_token(token, expected_type="access")
@@ -144,10 +140,7 @@ def test_generate_api_key_format() -> None:
     expected_length: int = len(settings.api_key_prefix) + settings.api_key_random_part_length
     assert len(key) == expected_length
     assert generate_api_key() != key
-    assert all(
-        char.isalnum() or char in "_-"
-        for char in key[len(settings.api_key_prefix) :]
-    )
+    assert all(char.isalnum() or char in "_-" for char in key[len(settings.api_key_prefix) :])
 
 
 def test_api_key_prefix_and_hash() -> None:

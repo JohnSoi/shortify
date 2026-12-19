@@ -7,6 +7,8 @@ from typing import ClassVar
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .consts import UTF8_ENCODING
+
 
 class Settings(BaseSettings):
     """
@@ -19,7 +21,7 @@ class Settings(BaseSettings):
 
     model_config: ClassVar[SettingsConfigDict] = SettingsConfigDict(
         env_file=(".env", "../.env"),
-        env_file_encoding="utf-8",
+        env_file_encoding=UTF8_ENCODING,
         case_sensitive=False,
         extra="ignore",
     )

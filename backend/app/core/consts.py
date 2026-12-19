@@ -1,0 +1,64 @@
+"""
+Константы ядра приложения Shortify.
+"""
+
+import re
+
+from fastapi import status
+
+UTF8_ENCODING: str = "utf-8"
+
+MAX_URL_LENGTH: int = 2048
+ALIAS_MIN_LENGTH: int = 3
+ALIAS_MAX_LENGTH: int = 32
+ALIAS_PATTERN: re.Pattern[str] = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
+ALLOWED_URL_SCHEMES: frozenset[str] = frozenset({"http", "https"})
+
+# Зарезервированные пути (в нижнем регистре) — их нельзя занимать под алиасы
+RESERVED_ALIASES: frozenset[str] = frozenset(
+    {
+        "api",
+        "mcp",
+        "docs",
+        "redoc",
+        "openapi.json",
+        "health",
+        "ready",
+        "login",
+        "register",
+        "logout",
+        "dashboard",
+        "links",
+        "keys",
+        "settings",
+        "analytics",
+        "p",
+        "expired",
+        "404",
+        "assets",
+        "static",
+        "favicon.ico",
+        "robots.txt",
+        "sitemap.xml",
+        "admin",
+    }
+)
+
+INTERNAL_ERROR_CODE: str = "internal_error"
+INTERNAL_ERROR_MESSAGE: str = "Внутренняя ошибка сервера"
+VALIDATION_ERROR_CODE: str = "validation_error"
+VALIDATION_ERROR_MESSAGE: str = "Ошибка валидации запроса"
+DEFAULT_HTTP_ERROR: tuple[str, str] = ("http_error", "Ошибка запроса")
+
+HTTP_ERROR_DEFAULTS: dict[int, tuple[str, str]] = {
+    status.HTTP_400_BAD_REQUEST: ("bad_request", "Некорректный запрос"),
+    status.HTTP_401_UNAUTHORIZED: ("unauthorized", "Требуется авторизация"),
+    status.HTTP_403_FORBIDDEN: ("forbidden", "Доступ запрещён"),
+    status.HTTP_404_NOT_FOUND: ("not_found", "Ресурс не найден"),
+    status.HTTP_405_METHOD_NOT_ALLOWED: ("method_not_allowed", "Метод не поддерживается"),
+    status.HTTP_409_CONFLICT: ("conflict", "Конфликт данных"),
+    status.HTTP_422_UNPROCESSABLE_CONTENT: ("validation_error", "Ошибка валидации запроса"),
+    status.HTTP_429_TOO_MANY_REQUESTS: ("too_many_requests", "Слишком много запросов"),
+}
+
+DEFAULT_HTTP_DETAILS: set[str] = {"Not Found", "Method Not Allowed", "Bad Request"}

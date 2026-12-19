@@ -47,8 +47,7 @@ def upgrade() -> None:
         sa.Column("country_name", sa.String(length=100), nullable=True),
         sa.Column("city", sa.String(length=100), nullable=True),
         sa.CheckConstraint(
-            "device_type IS NULL OR "
-            "device_type IN ('desktop', 'mobile', 'tablet', 'bot', 'other')",
+            "device_type IS NULL OR device_type IN ('desktop', 'mobile', 'tablet', 'bot', 'other')",
             name="device_type_valid",
         ),
         sa.ForeignKeyConstraint(

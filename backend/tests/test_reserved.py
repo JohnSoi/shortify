@@ -21,10 +21,7 @@ def test_validate_url_accepts_http_and_https() -> None:
     Корректные HTTP/HTTPS URL возвращаются без окружающих пробелов.
     """
     assert validate_url("https://example.com") == "https://example.com"
-    assert (
-        validate_url("http://example.com/path?x=1#hash")
-        == "http://example.com/path?x=1#hash"
-    )
+    assert validate_url("http://example.com/path?x=1#hash") == "http://example.com/path?x=1#hash"
     assert validate_url("  https://example.com/page  ") == "https://example.com/page"
     assert validate_url("HTTPS://EXAMPLE.COM/Path") == "HTTPS://EXAMPLE.COM/Path"
 
