@@ -5,7 +5,7 @@
 from datetime import datetime
 from typing import cast
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import guest_create_rate_limit, password_attempt_rate_limit
@@ -22,7 +22,7 @@ from app.schemas import (
     PasswordVerifyRequest,
     PasswordVerifyResponse,
 )
-from app.services import create_guest_link, verify_link_password
+from app.services import create_guest_link, record_click, verify_link_password
 
 from .utils import build_short_url
 
@@ -100,6 +100,8 @@ async def create_public_link(
 async def verify_public_link_password(
     short_code: str,
     payload: PasswordVerifyRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_db),
     _rate_limit: RateLimitResult = Depends(password_attempt_rate_limit),
 ) -> PasswordVerifyResponse:
@@ -109,6 +111,8 @@ async def verify_public_link_password(
     Args:
         short_code: Короткий код или алиас ссылки.
         payload: Введённый пароль.
+        request: Входящий HTTP-запрос (для записи клика).
+        background_tasks: Фоновые задачи FastAPI (запись клика).
         session: Асинхронная сессия SQLAlchemy.
         _rate_limit: Зависимость rate limit по коду ссылки и IP.
 
@@ -126,13 +130,15 @@ async def verify_public_link_password(
 
     Notes:
         Лимит считается по ключу ``rl:pwd:{code_lower}:{ip}`` (по умолчанию
-        10 попыток за 10 минут). Фоновая запись успешного перехода будет
-        добавлена в этапе 5 вместе с сервисом аналитики.
+        10 попыток за 10 минут). При верном пароле клик записывается фоновой
+        задачей через ``BackgroundTasks``.
 
     Examples:
         >>> response = await verify_public_link_password(
         ...     "promo",
         ...     PasswordVerifyRequest(password="secret"),
+        ...     request,
+        ...     background_tasks,
         ...     session,
         ... )  # doctest: +SKIP
         >>> response.original_url
@@ -142,6 +148,13 @@ async def verify_public_link_password(
         session,
         short_code=short_code,
         password=payload.password,
+    )
+    background_tasks.add_task(
+        record_click,
+        link_id=link.id,
+        client_ip=get_client_ip(request),
+        user_agent=request.headers.get("user-agent", ""),
+        referer=request.headers.get("referer"),
     )
     verify_response: PasswordVerifyResponse = PasswordVerifyResponse(
         original_url=link.original_url,

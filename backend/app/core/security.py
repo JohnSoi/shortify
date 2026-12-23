@@ -162,6 +162,156 @@ def create_refresh_token(
     )
 
 
+def extract_token_claims(token: str) -> dict[str, Any]:
+    """
+    Декодирует JWT и возвращает проверенные по подписи claims.
+
+    Args:
+        token: Строка JWT-токена.
+
+    Returns:
+        dict[str, Any]: Набор claims из токена.
+
+    Raises:
+        ExpiredTokenError: Если срок действия токена истёк.
+        TokenError: Если подпись или формат токена некорректны либо
+            отсутствуют обязательные claims.
+
+    Notes:
+        Проверяет подпись HS256, срок действия и наличие claims
+        ``sub``, ``type``, ``jti``, ``iat`` и ``exp``.
+
+    Examples:
+        >>> claims = extract_token_claims(create_access_token(uuid.uuid4()))
+        >>> claims["type"]
+        'access'
+    """
+    try:
+        claims: dict[str, Any] = jwt.decode(
+            token,
+            settings.jwt_secret_key,
+            algorithms=[settings.jwt_algorithm],
+            options={"require": ["sub", "type", "jti", "iat", "exp"]},
+        )
+    except jwt.ExpiredSignatureError as exc:
+        raise ExpiredTokenError() from exc
+    except jwt.InvalidTokenError as exc:
+        raise TokenError() from exc
+
+    return claims
+
+
+def require_string_claim(claims: dict[str, Any], name: str) -> str:
+    """
+    Извлекает обязательный строковый claim из набора JWT.
+
+    Args:
+        claims: Декодированные claims токена.
+        name: Имя claim.
+
+    Returns:
+        str: Строковое значение claim.
+
+    Raises:
+        TokenError: Если claim отсутствует или не является строкой.
+
+    Notes:
+        Пустые строки для ``jti`` и ``sub`` дополнительно отсекаются
+        последующими парсерами.
+
+    Examples:
+        >>> require_string_claim({"jti": "abc"}, "jti")
+        'abc'
+    """
+    value: object = claims.get(name)
+
+    if not isinstance(value, str):
+        raise TokenError("Некорректное содержимое токена")
+
+    return value
+
+
+def require_numeric_claim(claims: dict[str, Any], name: str) -> float:
+    """
+    Извлекает обязательный числовой claim (Unix-время) из набора JWT.
+
+    Args:
+        claims: Декодированные claims токена.
+        name: Имя claim.
+
+    Returns:
+        float: Числовое значение claim.
+
+    Raises:
+        TokenError: Если claim отсутствует или не является числом.
+
+    Notes:
+        Принимает как целые, так и вещественные значения.
+
+    Examples:
+        >>> require_numeric_claim({"iat": 1766145600}, "iat")
+        1766145600.0
+    """
+    value: object = claims.get(name)
+
+    if not isinstance(value, (int, float)):
+        raise TokenError("Некорректное содержимое токена")
+
+    return float(value)
+
+
+def parse_token_type(raw_type: str) -> TokenType:
+    """
+    Проверяет допустимость типа JWT-токена.
+
+    Args:
+        raw_type: Значение claim ``type``.
+
+    Returns:
+        TokenType: ``access`` или ``refresh``.
+
+    Raises:
+        TokenError: Если тип токена не поддерживается.
+
+    Notes:
+        Использует ``cast`` к литеральному типу ``TokenType`` после проверки.
+
+    Examples:
+        >>> parse_token_type("access")
+        'access'
+    """
+    if raw_type not in ("access", "refresh"):
+        raise TokenError("Некорректное содержимое токена")
+
+    return cast(TokenType, raw_type)
+
+
+def parse_user_id(raw_sub: str) -> uuid.UUID:
+    """
+    Преобразует claim ``sub`` в UUID пользователя.
+
+    Args:
+        raw_sub: Строковое значение claim ``sub``.
+
+    Returns:
+        uuid.UUID: Идентификатор пользователя.
+
+    Raises:
+        TokenError: Если строка не является корректным UUID.
+
+    Examples:
+        >>> user_id = uuid.uuid4()
+        >>> parse_user_id(str(user_id)) == user_id
+        True
+    """
+    try:
+        user_id: uuid.UUID = uuid.UUID(raw_sub)
+    except ValueError as exc:
+        raise TokenError("Некорректный идентификатор пользователя в токене") from exc
+
+    return user_id
+
+
 def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPayload:
     """
     Декодирует и проверяет JWT-токен.
@@ -181,8 +331,9 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPay
             ``sub`` не является корректным UUID.
 
     Notes:
-        Проверяются подпись HS256, срок действия и наличие claims
-        ``sub``, ``type``, ``jti``, ``iat`` и ``exp``.
+        Делегирует проверку подписи ``extract_token_claims``, разбор claims —
+        ``require_string_claim``, ``require_numeric_claim``,
+        ``parse_token_type`` и ``parse_user_id``.
 
     Examples:
         >>> user_id = uuid.uuid4()
@@ -190,51 +341,25 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPay
         >>> decode_token(token, expected_type="access").user_id == user_id
         True
     """
-    try:
-        claims: dict[str, Any] = jwt.decode(
-            token,
-            settings.jwt_secret_key,
-            algorithms=[settings.jwt_algorithm],
-            options={"require": ["sub", "type", "jti", "iat", "exp"]},
-        )
-    except jwt.ExpiredSignatureError as exc:
-        raise ExpiredTokenError() from exc
-    except jwt.InvalidTokenError as exc:
-        raise TokenError() from exc
+    claims: dict[str, Any] = extract_token_claims(token)
+    raw_sub: str = require_string_claim(claims, "sub")
+    token_type: TokenType = parse_token_type(require_string_claim(claims, "type"))
+    jti: str = require_string_claim(claims, "jti")
+    issued_at: datetime = datetime.fromtimestamp(require_numeric_claim(claims, "iat"), tz=UTC)
+    expires_at: datetime = datetime.fromtimestamp(require_numeric_claim(claims, "exp"), tz=UTC)
 
-    raw_sub: object = claims.get("sub")
-    raw_type: object = claims.get("type")
-    raw_jti: object = claims.get("jti")
-    raw_iat: object = claims.get("iat")
-    raw_exp: object = claims.get("exp")
-
-    if (
-        not isinstance(raw_sub, str)
-        or not isinstance(raw_type, str)
-        or raw_type not in ("access", "refresh")
-        or not isinstance(raw_jti, str)
-        or not isinstance(raw_iat, (int, float))
-        or not isinstance(raw_exp, (int, float))
-    ):
-        raise TokenError("Некорректное содержимое токена")
-
-    if expected_type is not None and raw_type != expected_type:
+    if expected_type is not None and token_type != expected_type:
         raise TokenError("Неверный тип токена")
 
-    user_id: uuid.UUID
-
-    try:
-        user_id = uuid.UUID(raw_sub)
-    except ValueError as exc:
-        raise TokenError("Некорректный идентификатор пользователя в токене") from exc
-
+    user_id: uuid.UUID = parse_user_id(raw_sub)
     payload: TokenPayload = TokenPayload(
         user_id=user_id,
-        token_type=cast(TokenType, raw_type),
-        jti=raw_jti,
-        issued_at=datetime.fromtimestamp(raw_iat, tz=UTC),
-        expires_at=datetime.fromtimestamp(raw_exp, tz=UTC),
+        token_type=token_type,
+        jti=jti,
+        issued_at=issued_at,
+        expires_at=expires_at,
     )
+
     return payload
 
 

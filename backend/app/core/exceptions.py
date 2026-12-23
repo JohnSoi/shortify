@@ -188,6 +188,19 @@ class NotFoundError(AppError):
     default_message: str = "Ресурс не найден"
 
 
+class InvalidQueryError(AppError):
+    """
+    Ошибка некорректных параметров запроса (таймзона, диапазон дат и т. п.).
+
+    Notes:
+        Возвращает HTTP 422 и код ``invalid_query``.
+    """
+
+    status_code: int = status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_code: str = "invalid_query"
+    default_message: str = "Некорректные параметры запроса"
+
+
 class GoneError(AppError):
     """
     Ошибка недоступности ресурса по причине истечения срока или отключения.

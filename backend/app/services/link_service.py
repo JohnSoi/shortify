@@ -25,7 +25,7 @@ from app.models import Link
 
 from .consts import DEFAULT_PAGE_SIZE, MAX_CODE_GENERATION_ATTEMPTS
 from .types import CreatedVia, LinkSort, LinkStatus
-from .utils import generate_short_code, invalidate_link_cache
+from .utils import generate_short_code, invalidate_link_cache, invalidate_qr_cache
 
 
 async def create_link(
@@ -417,3 +417,4 @@ async def delete_link(
     await session.delete(link)
     await session.commit()
     await invalidate_link_cache(redis, short_code)
+    await invalidate_qr_cache(redis, short_code)

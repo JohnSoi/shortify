@@ -4,6 +4,13 @@
 Реэкспортирует схемы, используемые за пределами пакета ``app.schemas``.
 """
 
+from .analytics import (
+    AnalyticsResponse,
+    CityCount,
+    CountryCount,
+    NamedCount,
+    TimeseriesPoint,
+)
 from .auth import AuthResponse, IssuedTokens, LoginRequest, RegisterRequest, TokenResponse
 from .link import (
     CreateLinkRequest,
@@ -17,8 +24,11 @@ from .redirect import CachedLink, PasswordVerifyRequest, PasswordVerifyResponse
 from .user import UserResponse
 
 __all__ = [
+    "AnalyticsResponse",
     "AuthResponse",
     "CachedLink",
+    "CityCount",
+    "CountryCount",
     "CreateLinkRequest",
     "GuestLinkCreateRequest",
     "GuestLinkResponse",
@@ -26,9 +36,11 @@ __all__ = [
     "LinkListResponse",
     "LinkResponse",
     "LoginRequest",
+    "NamedCount",
     "PasswordVerifyRequest",
     "PasswordVerifyResponse",
     "RegisterRequest",
+    "TimeseriesPoint",
     "TokenResponse",
     "UpdateLinkRequest",
     "UserResponse",

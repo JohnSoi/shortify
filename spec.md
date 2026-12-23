@@ -480,8 +480,9 @@ PASSWORD_ATTEMPT_WINDOW_SECONDS=600
 REDIRECT_RATE_LIMIT=300
 REDIRECT_RATE_WINDOW_SECONDS=60
 
-# Кэширование редиректов в Redis (TTL в секундах)
+# Кэширование в Redis (TTL в секундах)
 LINK_CACHE_TTL_SECONDS=3600
+QR_CACHE_TTL_SECONDS=3600
 
 # GeoIP (опциональный путь к локальной базе MaxMind)
 GEOIP_DB_PATH=/data/GeoLite2-City.mmdb

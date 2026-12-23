@@ -5,15 +5,17 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.consts import CACHE_CONTROL_HEADER
 from app.api.deps import get_current_user
 from app.core import (
     get_client_ip,
     get_db,
     get_redis,
     hash_ip_address,
+    settings,
 )
 from app.models import Link, User
 from app.schemas import (
@@ -25,16 +27,21 @@ from app.schemas import (
 from app.services import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
+    QR_DEFAULT_SIZE,
+    QR_MAX_SIZE,
+    QR_MIN_SIZE,
     LinkSort,
     LinkStatus,
+    QrFormat,
     create_link,
     delete_link,
     get_owned_link,
+    get_qr_image,
     list_links,
     update_link,
 )
 
-from .utils import build_link_response
+from .utils import build_link_response, build_short_url
 
 router: APIRouter = APIRouter(prefix="/links", tags=["links"])
 
@@ -202,6 +209,80 @@ async def get_user_link(
     )
 
     return build_link_response(link)
+
+
+@router.get(
+    "/{link_id}/qr",
+    summary="QR-код ссылки",
+    responses={200: {"content": {"image/svg+xml": {}, "image/png": {}}}},
+)
+async def get_link_qr_code(
+    link_id: uuid.UUID,
+    qr_format: QrFormat = Query(default="svg", alias="format", description="Формат: svg или png"),
+    size: int = Query(default=QR_DEFAULT_SIZE, ge=QR_MIN_SIZE, le=QR_MAX_SIZE, description="Размер в пикселях"),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+    redis: Any = Depends(get_redis),
+) -> Response:
+    """
+    Возвращает QR-код короткой ссылки в формате SVG или PNG.
+
+    Args:
+        link_id: Идентификатор ссылки.
+        qr_format: Формат изображения (``svg`` или ``png``).
+        size: Размер стороны изображения в пикселях (128–1024).
+        current_user: Авторизованный пользователь из JWT.
+        session: Асинхронная сессия SQLAlchemy.
+        redis: Асинхронный клиент Redis.
+
+    Returns:
+        Response: Байты изображения с соответствующим ``Content-Type`` и
+        заголовком ``Cache-Control``.
+
+    Raises:
+        NotFoundError: Если ссылка не найдена или принадлежит другому
+            пользователю.
+        RequestValidationError: Если формат или размер вне допустимых
+            значений (``422``).
+
+    Notes:
+        QR-код кодирует полный короткий URL ``BASE_URL/{short_code}`` и
+        кэшируется в Redis по ключу ``qr:{code_lower}:{fmt}:{size}`` на
+        ``QR_CACHE_TTL_SECONDS``. При удалении ссылки кэш QR очищается.
+
+    Examples:
+        >>> response = await get_link_qr_code(
+        ...     link_id,
+        ...     qr_format="png",
+        ...     size=256,
+        ...     current_user=user,
+        ...     session=session,
+        ...     redis=redis,
+        ... )
+        >>> response.media_type
+        'image/png'
+    """
+    link: Link = await get_owned_link(
+        session,
+        link_id=link_id,
+        owner_id=current_user.id,
+    )
+    image = await get_qr_image(
+        redis,
+        short_code=link.short_code,
+        url=build_short_url(link.short_code),
+        fmt=qr_format,
+        size=size,
+    )
+    headers: dict[str, str] = {
+        CACHE_CONTROL_HEADER: f"public, max-age={settings.qr_cache_ttl_seconds}",
+    }
+
+    return Response(
+        content=image.content,
+        media_type=image.media_type,
+        headers=headers,
+    )
 
 
 @router.patch(

@@ -25,6 +25,7 @@ TEST_CLIENT_IP: str = "203.0.113.10"
 RATE_LIMIT_KEY_PATTERN: str = "rl:*"
 REFRESH_KEY_PATTERN: str = "refresh:*"
 LINK_KEY_PATTERN: str = "link:*"
+QR_KEY_PATTERN: str = "qr:*"
 
 
 async def _clear_test_state() -> None:
@@ -43,7 +44,12 @@ async def _clear_test_state() -> None:
         await session.execute(delete(User).where(User.email.like(TEST_EMAIL_PATTERN)))
         await session.commit()
 
-    for pattern in (RATE_LIMIT_KEY_PATTERN, REFRESH_KEY_PATTERN, LINK_KEY_PATTERN):
+    for pattern in (
+        RATE_LIMIT_KEY_PATTERN,
+        REFRESH_KEY_PATTERN,
+        LINK_KEY_PATTERN,
+        QR_KEY_PATTERN,
+    ):
         keys: list[str] = [key async for key in redis_client.scan_iter(match=pattern)]
 
         if keys:

@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     redirect_rate_limit: int = 300
     redirect_rate_window_seconds: int = 60
     link_cache_ttl_seconds: int = 3600
+    qr_cache_ttl_seconds: int = 3600
 
     geoip_db_path: str = "/data/GeoLite2-City.mmdb"
 

@@ -5,7 +5,7 @@
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,11 +15,16 @@ from app.core import (
     GoneError,
     NotFoundError,
     RateLimitResult,
+    get_client_ip,
     get_db,
     get_redis,
 )
 from app.schemas import CachedLink
-from app.services import is_cached_link_expired, resolve_link_for_redirect
+from app.services import (
+    is_cached_link_expired,
+    record_click,
+    resolve_link_for_redirect,
+)
 
 from .consts import EXPIRED_PAGE_PATH, NOT_FOUND_PAGE_PATH, PASSWORD_PAGE_PATH_PREFIX
 
@@ -39,6 +44,7 @@ router: APIRouter = APIRouter(tags=["redirect"])
 async def redirect_short_code(
     short_code: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_db),
     redis: Any = Depends(get_redis),
     rate_limit_result: RateLimitResult = Depends(redirect_rate_limit),
@@ -48,7 +54,9 @@ async def redirect_short_code(
 
     Args:
         short_code: Короткий код или пользовательский алиас из пути.
-        request: Входящий HTTP-запрос (заголовок ``Accept``).
+        request: Входящий HTTP-запрос (``Accept``, ``User-Agent``,
+            ``Referer``).
+        background_tasks: Фоновые задачи FastAPI (запись клика).
         session: Асинхронная сессия SQLAlchemy.
         redis: Асинхронный клиент Redis.
         rate_limit_result: Результат проверки лимита переходов по IP.
@@ -68,13 +76,15 @@ async def redirect_short_code(
     Notes:
         Данные ссылки читаются из Redis с прогревом кэша при промахе. Все
         редиректы помечаются ``Cache-Control: no-store``; ответы содержат
-        заголовки ``X-RateLimit-*``. Фоновая запись клика подключается в
-        этапе 5 вместе с сервисом аналитики.
+        заголовки ``X-RateLimit-*``. При успешном переходе на целевой URL
+        запись клика выполняется фоновой задачей через ``BackgroundTasks``,
+        не блокируя ответ.
 
     Examples:
         >>> response = await redirect_short_code(
         ...     "abc1234",
         ...     request,
+        ...     background_tasks,
         ...     session,
         ...     redis,
         ... )  # doctest: +SKIP
@@ -125,6 +135,14 @@ async def redirect_short_code(
             status_code=status.HTTP_302_FOUND,
             headers=build_no_store_headers(rate_limit_result),
         )
+
+    background_tasks.add_task(
+        record_click,
+        link_id=cached.id,
+        client_ip=get_client_ip(request),
+        user_agent=request.headers.get("user-agent", ""),
+        referer=request.headers.get("referer"),
+    )
 
     return RedirectResponse(
         url=cached.original_url,

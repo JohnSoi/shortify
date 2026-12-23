@@ -16,6 +16,7 @@ from app.core import (
     register_exception_handlers,
     settings,
 )
+from app.services import close_geoip_reader
 
 
 @asynccontextmanager
@@ -31,12 +32,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     Notes:
         После завершения работы приложения последовательно закрываются
-        соединение с Redis и пул соединений SQLAlchemy.
+        читатель базы GeoIP, соединение с Redis и пул соединений SQLAlchemy.
 
     Examples:
         >>> app = FastAPI(lifespan=lifespan)
     """
     yield
+    close_geoip_reader()
     await close_redis()
     await dispose_database()
 

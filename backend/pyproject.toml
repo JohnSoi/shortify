@@ -21,6 +21,7 @@ dependencies = [
     "geoip2>=4.8.1",
     "mcp>=1.1.2",
     "httpx>=0.28.0",
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
@@ -30,6 +31,7 @@ dev = [
     "pytest-cov>=6.0.0",
     "ruff>=0.8.0",
     "mypy>=1.13.0",
+    "radon>=6.0.1",
     "types-redis>=4.6.0",
 ]
 
