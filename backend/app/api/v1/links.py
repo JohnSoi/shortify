@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.consts import CACHE_CONTROL_HEADER
-from app.api.deps import get_current_user
+from app.api.deps import require_auth
+from app.api.utils import get_request_created_via
 from app.core import (
     get_client_ip,
     get_db,
@@ -30,6 +31,7 @@ from app.services import (
     QR_DEFAULT_SIZE,
     QR_MAX_SIZE,
     QR_MIN_SIZE,
+    CreatedVia,
     LinkSort,
     LinkStatus,
     QrFormat,
@@ -55,7 +57,7 @@ router: APIRouter = APIRouter(prefix="/links", tags=["links"])
 async def create_user_link(
     payload: CreateLinkRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_auth("links:write")),
     session: AsyncSession = Depends(get_db),
 ) -> LinkResponse:
     """
@@ -64,7 +66,7 @@ async def create_user_link(
     Args:
         payload: URL, необязательные алиас, заголовок, TTL и пароль.
         request: Входящий HTTP-запрос (для IP-хэша создателя).
-        current_user: Авторизованный пользователь из JWT.
+        current_user: Владелец из JWT или API-ключа.
         session: Асинхронная сессия SQLAlchemy.
 
     Returns:
@@ -75,10 +77,13 @@ async def create_user_link(
         InvalidAliasError: Если алиас не соответствует формату.
         ReservedAliasError: Если алиас зарезервирован.
         ConflictError: Если алиас уже занят (без учёта регистра).
+        ForbiddenError: Если у API-ключа нет scope ``links:write``.
 
     Notes:
-        Ссылки, созданные через веб-аккаунт, получают
-        ``created_via="web"``. Пароль хранится только как Argon2id-хэш.
+        Ссылки, созданные через аккаунт (JWT), получают
+        ``created_via="web"``; через API-ключ — ``created_via="api_key"``.
+        Требуется scope ``links:write`` для API-ключей. Пароль хранится
+        только как Argon2id-хэш.
 
     Examples:
         >>> response = await create_user_link(payload, request, current_user, session)
@@ -87,6 +92,7 @@ async def create_user_link(
     """
     client_ip: str = get_client_ip(request)
     creator_ip_hash: str = hash_ip_address(client_ip)
+    created_via: CreatedVia = get_request_created_via(request)
 
     link: Link = await create_link(
         session,
@@ -96,7 +102,7 @@ async def create_user_link(
         title=payload.title,
         expires_at=payload.expires_at,
         password=payload.password,
-        created_via="web",
+        created_via=created_via,
         creator_ip_hash=creator_ip_hash,
     )
 
@@ -114,7 +120,7 @@ async def list_user_links(
     search: str | None = Query(default=None, max_length=255),
     status_filter: LinkStatus = Query(default="all", alias="status"),
     sort: LinkSort = Query(default="created_at"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_auth("links:read")),
     session: AsyncSession = Depends(get_db),
 ) -> LinkListResponse:
     """
@@ -176,7 +182,7 @@ async def list_user_links(
 )
 async def get_user_link(
     link_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_auth("links:read")),
     session: AsyncSession = Depends(get_db),
 ) -> LinkResponse:
     """
@@ -220,7 +226,7 @@ async def get_link_qr_code(
     link_id: uuid.UUID,
     qr_format: QrFormat = Query(default="svg", alias="format", description="Формат: svg или png"),
     size: int = Query(default=QR_DEFAULT_SIZE, ge=QR_MIN_SIZE, le=QR_MAX_SIZE, description="Размер в пикселях"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_auth("qr:read")),
     session: AsyncSession = Depends(get_db),
     redis: Any = Depends(get_redis),
 ) -> Response:
@@ -293,7 +299,7 @@ async def get_link_qr_code(
 async def update_user_link(
     link_id: uuid.UUID,
     payload: UpdateLinkRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_auth("links:write")),
     session: AsyncSession = Depends(get_db),
     redis: Any = Depends(get_redis),
 ) -> LinkResponse:
@@ -354,7 +360,7 @@ async def update_user_link(
 )
 async def delete_user_link(
     link_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_auth("links:delete")),
     session: AsyncSession = Depends(get_db),
     redis: Any = Depends(get_redis),
 ) -> None:

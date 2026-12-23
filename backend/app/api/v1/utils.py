@@ -12,8 +12,8 @@ from app.core import (
     SECONDS_PER_DAY,
     settings,
 )
-from app.models import Link
-from app.schemas import LinkResponse
+from app.models import ApiKey, Link
+from app.schemas import ApiKeyCreateResponse, ApiKeyResponse, LinkResponse
 
 
 def is_geoip_available() -> bool:
@@ -151,3 +151,67 @@ def build_link_response(link: Link) -> LinkResponse:
     )
 
     return link_response
+
+
+def build_api_key_response(api_key: ApiKey) -> ApiKeyResponse:
+    """
+    Преобразует ORM-модель API-ключа в публичную схему метаданных.
+
+    Args:
+        api_key: ORM-модель ``ApiKey``.
+
+    Returns:
+        ApiKeyResponse: Метаданные ключа без хэша и полного секрета.
+
+    Notes:
+        Используется списком ключей и как база для ответа создания.
+
+    Examples:
+        >>> response = build_api_key_response(api_key)
+        >>> response.is_revoked is api_key.is_revoked
+        True
+    """
+    api_key_response: ApiKeyResponse = ApiKeyResponse(
+        id=api_key.id,
+        name=api_key.name,
+        prefix=api_key.prefix,
+        scopes=list(api_key.scopes),
+        expires_at=api_key.expires_at,
+        last_used_at=api_key.last_used_at,
+        is_revoked=api_key.is_revoked,
+        created_at=api_key.created_at,
+    )
+
+    return api_key_response
+
+
+def build_created_api_key_response(
+    api_key: ApiKey,
+    plain_key: str,
+) -> ApiKeyCreateResponse:
+    """
+    Формирует ответ создания API-ключа с одноразовым полным секретом.
+
+    Args:
+        api_key: ORM-модель созданного ключа.
+        plain_key: Полный секретный ключ ``shrt_...``.
+
+    Returns:
+        ApiKeyCreateResponse: Метаданные ключа и поле ``plain_key``.
+
+    Notes:
+        ``plain_key`` возвращается клиенту только этим ответом и не хранится
+        в базе данных.
+
+    Examples:
+        >>> response = build_created_api_key_response(api_key, plain_key)
+        >>> response.plain_key == plain_key
+        True
+    """
+    metadata: ApiKeyResponse = build_api_key_response(api_key)
+    created_response: ApiKeyCreateResponse = ApiKeyCreateResponse(
+        **metadata.model_dump(),
+        plain_key=plain_key,
+    )
+
+    return created_response

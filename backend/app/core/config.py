@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     user_create_rate_window_seconds: int = 60
     api_key_rate_limit: int = 120
     api_key_rate_window_seconds: int = 60
+    api_key_last_used_throttle_seconds: int = 60
     password_attempt_limit: int = 10
     password_attempt_window_seconds: int = 600
     redirect_rate_limit: int = 300

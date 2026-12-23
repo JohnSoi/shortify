@@ -8,7 +8,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import require_auth
 from app.core import get_db
 from app.models import User
 from app.schemas import AnalyticsResponse
@@ -28,7 +28,7 @@ async def get_link_analytics(
     from_date: date | None = Query(default=None, alias="from", description="Начальная дата (включительно)"),
     to_date: date | None = Query(default=None, alias="to", description="Конечная дата (включительно)"),
     tz: str = Query(default="UTC", max_length=64, description="Часовой пояс IANA"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_auth("analytics:read")),
     session: AsyncSession = Depends(get_db),
 ) -> AnalyticsResponse:
     """

@@ -9,6 +9,7 @@ from .config import settings
 from .consts import (
     ALIAS_MAX_LENGTH,
     MAX_URL_LENGTH,
+    RATE_LIMIT_API_KEY_PREFIX,
     RATE_LIMIT_AUTH_KEY_PREFIX,
     RATE_LIMIT_GUEST_CREATE_KEY_PREFIX,
     RATE_LIMIT_KEY_PREFIX,
@@ -56,11 +57,13 @@ from .security import (
     hash_password,
     verify_password,
 )
+from .types import ApiKeyScope
 from .utils import register_exception_handlers
 
 __all__ = [
     "ALIAS_MAX_LENGTH",
     "MAX_URL_LENGTH",
+    "RATE_LIMIT_API_KEY_PREFIX",
     "RATE_LIMIT_AUTH_KEY_PREFIX",
     "RATE_LIMIT_GUEST_CREATE_KEY_PREFIX",
     "RATE_LIMIT_KEY_PREFIX",
@@ -71,6 +74,7 @@ __all__ = [
     "REFRESH_TOKEN_KEY_PREFIX",
     "SECONDS_PER_DAY",
     "AsyncSessionLocal",
+    "ApiKeyScope",
     "ConflictError",
     "ExpiredTokenError",
     "ForbiddenError",

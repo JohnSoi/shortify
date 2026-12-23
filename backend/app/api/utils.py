@@ -5,6 +5,7 @@
 from fastapi import Request
 
 from app.core import RateLimitResult, build_rate_limit_headers
+from app.services import CreatedVia
 
 from .consts import CACHE_CONTROL_HEADER, CACHE_CONTROL_NO_STORE
 
@@ -74,3 +75,32 @@ def build_no_store_headers(
         headers.update(rate_headers)
 
     return headers
+
+
+def get_request_created_via(request: Request) -> CreatedVia:
+    """
+    Возвращает значение ``created_via`` для создаваемой через HTTP ссылки.
+
+    Args:
+        request: Входящий HTTP-запрос.
+
+    Returns:
+        CreatedVia: ``"api_key"``, если запрос авторизован API-ключом, иначе
+        ``"web"``.
+
+    Notes:
+        Значение устанавливается зависимостью ``require_auth`` в
+        ``request.state.created_via``.
+
+    Examples:
+        >>> from starlette.requests import Request
+        >>> request = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
+        >>> get_request_created_via(request)
+        'web'
+    """
+    value: object = getattr(request.state, "created_via", "web")
+
+    if value == "api_key":
+        return "api_key"
+
+    return "web"

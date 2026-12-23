@@ -5,6 +5,13 @@
 """
 
 from .analytics_service import get_link_analytics, record_click
+from .api_key_service import (
+    authenticate_api_key,
+    create_api_key,
+    get_owned_api_key,
+    list_api_keys,
+    revoke_api_key,
+)
 from .auth_service import (
     authenticate_user,
     get_user_by_id,
@@ -73,11 +80,13 @@ __all__ = [
     "QrFormat",
     "QrImage",
     "UserAgentInfo",
+    "authenticate_api_key",
     "authenticate_user",
     "build_cached_link",
     "build_link_cache_key",
     "build_qr_cache_key",
     "close_geoip_reader",
+    "create_api_key",
     "create_guest_link",
     "create_link",
     "delete_link",
@@ -85,6 +94,7 @@ __all__ = [
     "generate_short_code",
     "get_geoip_reader",
     "get_link_analytics",
+    "get_owned_api_key",
     "get_owned_link",
     "get_qr_image",
     "get_user_by_id",
@@ -92,12 +102,14 @@ __all__ = [
     "invalidate_qr_cache",
     "is_cached_link_expired",
     "issue_tokens",
+    "list_api_keys",
     "list_links",
     "lookup_ip_location",
     "record_click",
     "register_user",
     "render_qr_image",
     "resolve_link_for_redirect",
+    "revoke_api_key",
     "revoke_refresh_token",
     "rotate_refresh_token",
     "update_link",
