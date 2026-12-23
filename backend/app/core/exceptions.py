@@ -188,6 +188,20 @@ class NotFoundError(AppError):
     default_message: str = "Ресурс не найден"
 
 
+class GoneError(AppError):
+    """
+    Ошибка недоступности ресурса по причине истечения срока или отключения.
+
+    Notes:
+        Возвращает HTTP 410 и код ``gone``. Используется для истёкших или
+        отключённых коротких ссылок при запросах JSON-клиентов.
+    """
+
+    status_code: int = status.HTTP_410_GONE
+    error_code: str = "gone"
+    default_message: str = "Ссылка неактивна или срок её действия истёк"
+
+
 class ConflictError(AppError):
     """
     Ошибка конфликта данных (например, занятый алиас или email).

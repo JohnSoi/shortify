@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import (
     RATE_LIMIT_AUTH_KEY_PREFIX,
     RATE_LIMIT_GUEST_CREATE_KEY_PREFIX,
+    RATE_LIMIT_PASSWORD_KEY_PREFIX,
+    RATE_LIMIT_REDIRECT_KEY_PREFIX,
     RateLimitResult,
     UnauthorizedError,
     decode_token,
@@ -154,6 +156,99 @@ async def guest_create_rate_limit(
         key=key,
         limit=settings.guest_daily_limit,
         window_seconds=window_seconds,
+        response=response,
+        request=request,
+    )
+
+    return result
+
+
+async def redirect_rate_limit(
+    request: Request,
+    response: Response,
+    redis: Any = Depends(get_redis),
+) -> RateLimitResult:
+    """
+    Ограничивает частоту переходов по коротким ссылкам по IP-адресу.
+
+    Args:
+        request: Входящий HTTP-запрос.
+        response: Объект ответа для добавления заголовков ``X-RateLimit-*``.
+        redis: Асинхронный клиент Redis.
+
+    Returns:
+        RateLimitResult: Результат проверки лимита.
+
+    Raises:
+        RateLimitExceededError: Если превышен лимит ``REDIRECT_RATE_LIMIT``
+            запросов за ``REDIRECT_RATE_WINDOW_SECONDS`` секунд.
+
+    Notes:
+        Использует ключ Redis ``rl:redir:{ip}``. Возвращаемый результат
+        позволяет эндпоинту редиректа вручную выставить заголовки на
+        возвращаемом ``RedirectResponse``.
+
+    Examples:
+        >>> from fastapi import Depends
+        >>> async def handler(
+        ...     _limit: RateLimitResult = Depends(redirect_rate_limit),
+        ... ) -> None: ...
+    """
+    client_ip: str = get_client_ip(request)
+    key: str = f"{RATE_LIMIT_REDIRECT_KEY_PREFIX}{client_ip}"
+
+    result: RateLimitResult = await enforce_rate_limit(
+        redis,
+        key=key,
+        limit=settings.redirect_rate_limit,
+        window_seconds=settings.redirect_rate_window_seconds,
+        response=response,
+        request=request,
+    )
+
+    return result
+
+
+async def password_attempt_rate_limit(
+    short_code: str,
+    request: Request,
+    response: Response,
+    redis: Any = Depends(get_redis),
+) -> RateLimitResult:
+    """
+    Ограничивает число попыток подбора пароля ссылки по коду и IP.
+
+    Args:
+        short_code: Короткий код ссылки из пути запроса.
+        request: Входящий HTTP-запрос.
+        response: Объект ответа для добавления заголовков ``X-RateLimit-*``.
+        redis: Асинхронный клиент Redis.
+
+    Returns:
+        RateLimitResult: Результат проверки лимита.
+
+    Raises:
+        RateLimitExceededError: Если превышен лимит ``PASSWORD_ATTEMPT_LIMIT``
+            попыток за ``PASSWORD_ATTEMPT_WINDOW_SECONDS`` секунд.
+
+    Notes:
+        Использует ключ Redis ``rl:pwd:{code_lower}:{ip}``, поэтому лимит
+        считается отдельно для каждой ссылки и каждого IP-адреса.
+
+    Examples:
+        >>> from fastapi import Depends
+        >>> async def handler(
+        ...     _limit: RateLimitResult = Depends(password_attempt_rate_limit),
+        ... ) -> None: ...
+    """
+    client_ip: str = get_client_ip(request)
+    key: str = f"{RATE_LIMIT_PASSWORD_KEY_PREFIX}{short_code.lower()}:{client_ip}"
+
+    result: RateLimitResult = await enforce_rate_limit(
+        redis,
+        key=key,
+        limit=settings.password_attempt_limit,
+        window_seconds=settings.password_attempt_window_seconds,
         response=response,
         request=request,
     )

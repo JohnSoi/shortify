@@ -57,11 +57,12 @@ HTTP_ERROR_DEFAULTS: dict[int, tuple[str, str]] = {
     status.HTTP_404_NOT_FOUND: ("not_found", "Ресурс не найден"),
     status.HTTP_405_METHOD_NOT_ALLOWED: ("method_not_allowed", "Метод не поддерживается"),
     status.HTTP_409_CONFLICT: ("conflict", "Конфликт данных"),
+    status.HTTP_410_GONE: ("gone", "Ресурс больше недоступен"),
     status.HTTP_422_UNPROCESSABLE_CONTENT: ("validation_error", "Ошибка валидации запроса"),
     status.HTTP_429_TOO_MANY_REQUESTS: ("too_many_requests", "Слишком много запросов"),
 }
 
-DEFAULT_HTTP_DETAILS: set[str] = {"Not Found", "Method Not Allowed", "Bad Request"}
+DEFAULT_HTTP_DETAILS: set[str] = {"Not Found", "Method Not Allowed", "Bad Request", "Gone"}
 
 SECONDS_PER_DAY: int = 86400
 
@@ -72,6 +73,8 @@ REFRESH_TOKEN_KEY_PREFIX: str = "refresh:"
 RATE_LIMIT_KEY_PREFIX: str = "rl:"
 RATE_LIMIT_AUTH_KEY_PREFIX: str = f"{RATE_LIMIT_KEY_PREFIX}auth:"
 RATE_LIMIT_GUEST_CREATE_KEY_PREFIX: str = f"{RATE_LIMIT_KEY_PREFIX}guest:create:"
+RATE_LIMIT_PASSWORD_KEY_PREFIX: str = f"{RATE_LIMIT_KEY_PREFIX}pwd:"
+RATE_LIMIT_REDIRECT_KEY_PREFIX: str = f"{RATE_LIMIT_KEY_PREFIX}redir:"
 RATE_LIMIT_LIMIT_HEADER: str = "X-RateLimit-Limit"
 RATE_LIMIT_REMAINING_HEADER: str = "X-RateLimit-Remaining"
 RATE_LIMIT_RESET_HEADER: str = "X-RateLimit-Reset"

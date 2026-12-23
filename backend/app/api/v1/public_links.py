@@ -8,7 +8,7 @@ from typing import cast
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import guest_create_rate_limit
+from app.api.deps import guest_create_rate_limit, password_attempt_rate_limit
 from app.core import (
     RateLimitResult,
     get_client_ip,
@@ -16,8 +16,13 @@ from app.core import (
     hash_ip_address,
 )
 from app.models import Link
-from app.schemas import GuestLinkCreateRequest, GuestLinkResponse
-from app.services import create_guest_link
+from app.schemas import (
+    GuestLinkCreateRequest,
+    GuestLinkResponse,
+    PasswordVerifyRequest,
+    PasswordVerifyResponse,
+)
+from app.services import create_guest_link, verify_link_password
 
 from .utils import build_short_url
 
@@ -85,3 +90,61 @@ async def create_public_link(
     )
 
     return response
+
+
+@router.post(
+    "/links/{short_code}/verify",
+    response_model=PasswordVerifyResponse,
+    summary="Проверка пароля короткой ссылки",
+)
+async def verify_public_link_password(
+    short_code: str,
+    payload: PasswordVerifyRequest,
+    session: AsyncSession = Depends(get_db),
+    _rate_limit: RateLimitResult = Depends(password_attempt_rate_limit),
+) -> PasswordVerifyResponse:
+    """
+    Проверяет пароль защищённой ссылки и возвращает целевой URL.
+
+    Args:
+        short_code: Короткий код или алиас ссылки.
+        payload: Введённый пароль.
+        session: Асинхронная сессия SQLAlchemy.
+        _rate_limit: Зависимость rate limit по коду ссылки и IP.
+
+    Returns:
+        PasswordVerifyResponse: Исходный URL для перехода.
+
+    Raises:
+        NotFoundError: Если ссылка не найдена (``404``).
+        GoneError: Если ссылка отключена или срок её действия истёк
+            (``410``).
+        UnauthorizedError: Если пароль неверен или ссылка не защищена
+            паролем (``401``).
+        RateLimitExceededError: Если превышен лимит попыток подбора пароля
+            (``429`` с ``Retry-After`` и ``X-RateLimit-*``).
+
+    Notes:
+        Лимит считается по ключу ``rl:pwd:{code_lower}:{ip}`` (по умолчанию
+        10 попыток за 10 минут). Фоновая запись успешного перехода будет
+        добавлена в этапе 5 вместе с сервисом аналитики.
+
+    Examples:
+        >>> response = await verify_public_link_password(
+        ...     "promo",
+        ...     PasswordVerifyRequest(password="secret"),
+        ...     session,
+        ... )  # doctest: +SKIP
+        >>> response.original_url
+        'https://example.com'
+    """
+    link: Link = await verify_link_password(
+        session,
+        short_code=short_code,
+        password=payload.password,
+    )
+    verify_response: PasswordVerifyResponse = PasswordVerifyResponse(
+        original_url=link.original_url,
+    )
+
+    return verify_response

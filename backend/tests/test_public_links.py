@@ -9,8 +9,10 @@ from fastapi import status
 from httpx import AsyncClient, Response
 from sqlalchemy import select
 
-from app.core import AsyncSessionLocal, settings
+from app.core import AsyncSessionLocal, hash_ip_address, settings
 from app.models import Link
+
+TEST_CLIENT_IP: str = "203.0.113.10"
 
 
 async def test_guest_can_create_five_links_per_day(api_client: AsyncClient) -> None:
@@ -89,8 +91,19 @@ async def test_guest_request_rejects_extra_fields(api_client: AsyncClient) -> No
         body: dict[str, Any] = response.json()
         assert body["error"]["code"] == "validation_error"
 
+    test_ip_hash: str = hash_ip_address(TEST_CLIENT_IP)
+
     async with AsyncSessionLocal() as session:
-        guest_links: list[Link] = list((await session.scalars(select(Link).where(Link.owner_id.is_(None)))).all())
+        guest_links: list[Link] = list(
+            (
+                await session.scalars(
+                    select(Link).where(
+                        Link.owner_id.is_(None),
+                        Link.creator_ip_hash == test_ip_hash,
+                    )
+                )
+            ).all()
+        )
 
     assert guest_links == []
 

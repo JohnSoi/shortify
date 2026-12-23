@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.redirect import router as redirect_router
 from app.api.v1 import api_router, health_router
 from app.core import (
     close_redis,
@@ -74,6 +75,8 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(api_router)
+    app.include_router(redirect_router)
+
     register_exception_handlers(app)
 
     return app
