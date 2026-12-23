@@ -1,0 +1,172 @@
+{
+  "app": {
+    "name": "Shortify",
+    "tagline": "Short links, analytics and MCP",
+    "description": "Self-hosted URL shortener with click analytics, QR codes and a built-in MCP server."
+  },
+  "meta": {
+    "home": "Home",
+    "login": "Sign in",
+    "register": "Sign up",
+    "dashboard": "Dashboard",
+    "passwordGate": "Password required",
+    "expired": "Link unavailable",
+    "notFound": "Page not found"
+  },
+  "common": {
+    "loading": "Loading…",
+    "copy": "Copy",
+    "copied": "Copied",
+    "close": "Close",
+    "cancel": "Cancel",
+    "backHome": "Back to home",
+    "openDashboard": "Open dashboard",
+    "learnMore": "Learn more"
+  },
+  "nav": {
+    "home": "Home",
+    "dashboard": "Dashboard",
+    "login": "Sign in",
+    "register": "Sign up",
+    "logout": "Sign out",
+    "menu": "Menu",
+    "switchLanguage": "Switch language",
+    "toggleTheme": "Toggle theme"
+  },
+  "footer": {
+    "rights": "© {year} Shortify. All rights reserved.",
+    "tagline": "Self-hosted URL shortener with analytics and MCP.",
+    "apiDocs": "API documentation",
+    "mcp": "MCP server"
+  },
+  "home": {
+    "badge": "Free and no registration required",
+    "title": "Shorten links in a second",
+    "subtitle": "Paste a long URL and get a short link instantly. Guests can create 5 links per day; an account unlocks analytics, QR codes, passwords and API access.",
+    "formTitle": "Shorten a link",
+    "urlLabel": "Long URL",
+    "urlPlaceholder": "https://example.com/very/long/path",
+    "submit": "Shorten",
+    "submitting": "Shortening…",
+    "quota": "Remaining today: {remaining} / {limit}",
+    "quotaExhausted": "Limit reached",
+    "resultTitle": "Your short link is ready",
+    "expiresAt": "Valid until {date}",
+    "resultHint": "The link will stop working after the date shown above.",
+    "errorRequired": "Enter a URL to shorten",
+    "exhaustedTitle": "Daily limit reached",
+    "exhaustedText": "Guests can create 5 links per day. Create an account to remove the limit and unlock advanced features.",
+    "featuresTitle": "Do more with an account",
+    "featuresSubtitle": "Registration is free and unlocks the full Shortify toolkit.",
+    "features": {
+      "alias": {
+        "title": "Custom aliases",
+        "text": "Choose memorable short addresses instead of random codes."
+      },
+      "ttl": {
+        "title": "Expiration date",
+        "text": "Set an expiry date or disable a link manually."
+      },
+      "password": {
+        "title": "Password protection",
+        "text": "Restrict access to a link with a password."
+      },
+      "qr": {
+        "title": "QR codes",
+        "text": "Download a QR code as SVG or PNG in one click."
+      },
+      "analytics": {
+        "title": "Click analytics",
+        "text": "Track clicks, unique visitors, geography and devices."
+      },
+      "api": {
+        "title": "API keys and MCP",
+        "text": "Automate your workflow with the REST API and built-in MCP server."
+      }
+    },
+    "ctaTitle": "Ready to try everything?",
+    "ctaText": "Create an account to manage links, track statistics and connect API keys.",
+    "ctaRegister": "Create an account",
+    "ctaLogin": "I already have an account",
+    "ctaDashboard": "Go to dashboard"
+  },
+  "auth": {
+    "loginTitle": "Sign in to your account",
+    "loginSubtitle": "Enter your email and password to continue.",
+    "registerTitle": "Create an account",
+    "registerSubtitle": "Sign up to manage links and analytics.",
+    "email": "Email",
+    "emailPlaceholder": "you{'@'}example.com",
+    "password": "Password",
+    "passwordPlaceholder": "At least 8 characters",
+    "confirmPassword": "Confirm password",
+    "confirmPasswordPlaceholder": "Enter your password again",
+    "loginSubmit": "Sign in",
+    "loginSubmitting": "Signing in…",
+    "registerSubmit": "Create account",
+    "registerSubmitting": "Creating account…",
+    "noAccount": "Don't have an account?",
+    "toRegister": "Sign up",
+    "hasAccount": "Already have an account?",
+    "toLogin": "Sign in",
+    "loginSuccess": "You have signed in successfully",
+    "registerSuccess": "Account created. Welcome to Shortify!",
+    "logoutSuccess": "You have signed out",
+    "sessionExpired": "Your session has expired. Please sign in again.",
+    "emailTaken": "An account with this email already exists",
+    "validation": {
+      "emailRequired": "Enter your email",
+      "emailInvalid": "Enter a valid email address",
+      "passwordRequired": "Enter your password",
+      "passwordTooShort": "Password must be at least 8 characters",
+      "confirmRequired": "Confirm your password",
+      "passwordMismatch": "Passwords do not match"
+    }
+  },
+  "passwordGate": {
+    "title": "This link is password protected",
+    "subtitle": "Enter the password to open the link {code}.",
+    "label": "Password",
+    "placeholder": "Enter password",
+    "submit": "Open link",
+    "submitting": "Checking…",
+    "required": "Enter the password",
+    "wrongPassword": "Incorrect password. Please try again.",
+    "hint": "After the correct password you will be redirected to the original URL."
+  },
+  "expired": {
+    "title": "This link is no longer available",
+    "subtitle": "The link has expired or was disabled by its owner.",
+    "code": "Link code",
+    "home": "Shorten another link"
+  },
+  "notFound": {
+    "code": "404",
+    "title": "Page not found",
+    "subtitle": "The address may be incorrect or the page has been moved.",
+    "home": "Back to home"
+  },
+  "dashboard": {
+    "title": "Dashboard",
+    "welcome": "Welcome, {email}!",
+    "comingSoon": "Link management, analytics, QR codes and API keys will appear here in the next stage.",
+    "logout": "Sign out"
+  },
+  "errors": {
+    "network": "Could not reach the server. Check your connection.",
+    "unknown": "Something went wrong. Please try again later.",
+    "invalidUrl": "Invalid URL. Use a link starting with http:// or https://.",
+    "invalidAlias": "Invalid alias.",
+    "reservedAlias": "This alias is reserved.",
+    "unauthorized": "Authentication required.",
+    "invalidCredentials": "Incorrect email or password.",
+    "forbidden": "You don't have permission to perform this action.",
+    "notFound": "Resource not found.",
+    "invalidQuery": "Invalid query parameters.",
+    "gone": "The link is inactive or has expired.",
+    "conflict": "Data conflict. The value may already be taken.",
+    "rateLimitExceeded": "Too many requests. Please try again later.",
+    "validationError": "Please check the entered data.",
+    "internal": "Internal server error. Please try again later."
+  }
+}

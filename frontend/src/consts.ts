@@ -1,0 +1,9 @@
+/**
+ * Общие константы фронтенда Shortify.
+ */
+
+export const LOCALE_STORAGE_KEY: string = 'shortify.locale'
+export const THEME_STORAGE_KEY: string = 'shortify.theme'
+export const DEFAULT_TOAST_DURATION_MS: number = 4000
+export const GUEST_DAILY_LIMIT_FALLBACK: number = 5
+export const ACCOUNT_PASSWORD_MIN_LENGTH: number = 8

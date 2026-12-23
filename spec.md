@@ -83,7 +83,7 @@
 - **Безопасность:** `pwdlib[argon2]` (Argon2id), `PyJWT` (access/refresh JWT)
 - **QR-коды:** `segno` (лёгкая генерация SVG/PNG без тяжёлых C-зависимостей)
 - **Аналитика:** `user-agents` (парсинг UA), `geoip2` (опциональное чтение локального GeoLite2 `.mmdb`)
-- **MCP:** официальный Python SDK `mcp` (`FastMCP`, Streamable HTTP / SSE)
+- **MCP:** официальный Python SDK `mcp` (`MCPServer` в `mcp` 2.x, ранее `FastMCP`; Streamable HTTP / SSE)
 - **Тесты и качество кода:** `pytest`, `pytest-asyncio`, `httpx`, `ruff`, `mypy`
 
 ### 2.3 Фронтенд-стек
@@ -618,7 +618,7 @@ VITE_API_BASE_URL=
 **Цель:** полноценный доступ ИИ-агентов через Streamable HTTP MCP-эндпоинт внутри FastAPI.
 - **Задачи:**
   1. Реализовать `app/mcp/auth.py` middleware для проверки API-ключа `shrt_...` на `/mcp`.
-  2. Реализовать `app/mcp/server.py` на `FastMCP` с инструментами из §7.2: `shorten_url`, `list_links`, `get_link`, `update_link`, `delete_link`, `get_link_analytics`, `get_link_qr`.
+  2. Реализовать `app/mcp/server.py` на `MCPServer` (в `mcp` 2.x; ранее `FastMCP`) с инструментами из §7.2: `shorten_url`, `list_links`, `get_link`, `update_link`, `delete_link`, `get_link_analytics`, `get_link_qr`.
   3. Переиспользовать напрямую `link_service`, `analytics_service`, `qr_service` (без лишних HTTP-запросов к самому себе).
   4. Проверять `scopes` внутри каждого инструмента и проставлять `created_via='mcp'` при создании ссылок.
   5. Смонтировать MCP ASGI-приложение в `app/main.py` по пути `/mcp` и связать его lifespan с lifespan FastAPI.
