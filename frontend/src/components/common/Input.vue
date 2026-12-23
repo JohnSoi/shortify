@@ -10,6 +10,7 @@ const props = withDefaults(
     type?: 'text' | 'email' | 'password' | 'url' | 'search' | 'number' | 'date' | 'datetime-local'
     placeholder?: string
     autocomplete?: string
+    hint?: string
     error?: string
     required?: boolean
     disabled?: boolean
@@ -65,6 +66,12 @@ const inputClasses = computed<string[]>(() => [
       role="alert"
     >
       {{ error }}
+    </p>
+    <p
+      v-else-if="hint"
+      class="text-xs leading-relaxed text-slate-500 dark:text-slate-400"
+    >
+      {{ hint }}
     </p>
   </div>
 </template>

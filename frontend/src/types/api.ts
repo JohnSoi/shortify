@@ -85,3 +85,92 @@ export interface LinkListResponse {
   page_size: number
   pages: number
 }
+
+export interface CreateLinkPayload {
+  original_url: string
+  custom_alias?: string
+  title?: string
+  expires_at?: string
+  password?: string
+}
+
+export interface UpdateLinkPayload {
+  original_url?: string
+  title?: string | null
+  is_active?: boolean
+  expires_at?: string | null
+  password?: string
+  remove_password?: boolean
+}
+
+export interface LinkListParams {
+  page?: number
+  page_size?: number
+  search?: string
+  status?: LinkStatus
+  sort?: LinkSort
+}
+
+export type QrFormat = 'svg' | 'png'
+
+export interface TimeseriesPoint {
+  date: string
+  clicks: number
+  unique_clicks: number
+}
+
+export interface NamedCount {
+  name: string
+  count: number
+}
+
+export interface CountryCount {
+  code: string
+  name: string
+  count: number
+}
+
+export interface CityCount {
+  country_code: string | null
+  name: string
+  count: number
+}
+
+export interface AnalyticsResponse {
+  total_clicks: number
+  unique_clicks: number
+  timeseries: TimeseriesPoint[]
+  referers: NamedCount[]
+  browsers: NamedCount[]
+  operating_systems: NamedCount[]
+  devices: NamedCount[]
+  countries: CountryCount[]
+  cities: CityCount[]
+}
+
+export interface AnalyticsQuery {
+  from?: string
+  to?: string
+  tz?: string
+}
+
+export interface ApiKeyItem {
+  id: string
+  name: string
+  prefix: string
+  scopes: ApiKeyScope[]
+  expires_at: string | null
+  last_used_at: string | null
+  is_revoked: boolean
+  created_at: string
+}
+
+export interface ApiKeyCreatePayload {
+  name: string
+  scopes: ApiKeyScope[]
+  expires_at?: string
+}
+
+export interface ApiKeyCreateResponse extends ApiKeyItem {
+  plain_key: string
+}

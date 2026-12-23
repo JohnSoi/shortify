@@ -29,3 +29,22 @@ export function isValidEmail(value: string): boolean {
 export function normalizeEmail(value: string): string {
   return value.trim().toLowerCase()
 }
+
+/**
+ * Проверяет, что строка является корректным HTTP(S) URL.
+ *
+ * @param value Введённый URL.
+ * @returns `true`, если URL парсится и использует схему `http` или `https`.
+ * @remarks Базовая клиентская проверка перед отправкой на бэкенд.
+ * @example
+ * isValidHttpUrl('https://example.com') // true
+ */
+export function isValidHttpUrl(value: string): boolean {
+  try {
+    const parsed: URL = new URL(value.trim())
+
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}

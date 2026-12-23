@@ -7,7 +7,6 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { i18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 
-import DashboardView from '@/views/DashboardView.vue'
 import ExpiredView from '@/views/ExpiredView.vue'
 import HomeView from '@/views/HomeView.vue'
 import LoginView from '@/views/LoginView.vue'
@@ -45,8 +44,20 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/dashboard',
     name: 'dashboard',
-    component: DashboardView,
+    component: () => import('@/views/DashboardView.vue'),
     meta: { requiresAuth: true, titleKey: 'meta.dashboard' },
+  },
+  {
+    path: '/keys',
+    name: 'api-keys',
+    component: () => import('@/views/ApiKeysView.vue'),
+    meta: { requiresAuth: true, titleKey: 'meta.apiKeys' },
+  },
+  {
+    path: '/analytics/:linkId',
+    name: 'link-analytics',
+    component: () => import('@/views/LinkAnalyticsView.vue'),
+    meta: { requiresAuth: true, titleKey: 'meta.analytics' },
   },
   {
     path: '/p/:code',
