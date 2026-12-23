@@ -3,7 +3,7 @@
 """
 
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 
 # Значения по умолчанию для локального запуска тестов на хосте: в Docker Compose
 # порты PostgreSQL и Redis проброшены на localhost, а переменные окружения
@@ -57,12 +57,17 @@ async def _clear_test_state() -> None:
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def client() -> TestClient:
     """
-    Тестовый клиент FastAPI с корректным запуском lifespan.
+    Тестовый клиент FastAPI без запуска lifespan.
+
+    Notes:
+        Менеджер MCP-сессий может быть запущен только один раз за процесс,
+        поэтому общий lifespan приложения в обычных HTTP-тестах не
+        запускается; MCP-тесты запускают его самостоятельно внутри одного
+        теста.
     """
-    with TestClient(app) as test_client:
-        yield test_client
+    return TestClient(app)
 
 
 @pytest.fixture

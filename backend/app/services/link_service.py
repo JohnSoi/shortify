@@ -225,6 +225,52 @@ async def get_owned_link(
     return link
 
 
+async def get_owned_link_by_code(
+    session: AsyncSession,
+    *,
+    owner_id: uuid.UUID,
+    short_code: str,
+) -> Link:
+    """
+    Возвращает ссылку владельца по короткому коду без учёта регистра.
+
+    Args:
+        session: Асинхронная сессия SQLAlchemy.
+        owner_id: Идентификатор владельца.
+        short_code: Короткий код или алиас ссылки.
+
+    Returns:
+        Link: Найденная ссылка владельца.
+
+    Raises:
+        NotFoundError: Если ссылка не найдена или принадлежит другому
+            пользователю.
+
+    Notes:
+        Используется MCP-инструментом ``get_link``, который принимает
+        ``link_id`` или ``short_code``; чужие ссылки возвращают ``404``.
+
+    Examples:
+        >>> link = await get_owned_link_by_code(
+        ...     session,
+        ...     owner_id=user.id,
+        ...     short_code="Promo",
+        ... )
+        >>> link.short_code
+        'Promo'
+    """
+    statement = select(Link).where(
+        func.lower(Link.short_code) == short_code.lower(),
+        Link.owner_id == owner_id,
+    )
+    link: Link | None = await session.scalar(statement)
+
+    if link is None:
+        raise NotFoundError("Ссылка не найдена")
+
+    return link
+
+
 async def list_links(
     session: AsyncSession,
     *,

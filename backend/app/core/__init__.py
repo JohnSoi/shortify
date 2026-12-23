@@ -22,6 +22,7 @@ from .consts import (
 )
 from .database import AsyncSessionLocal, check_database, dispose_database, get_db
 from .exceptions import (
+    AppError,
     ConflictError,
     ExpiredTokenError,
     ForbiddenError,
@@ -58,7 +59,7 @@ from .security import (
     verify_password,
 )
 from .types import ApiKeyScope
-from .utils import register_exception_handlers
+from .utils import build_error_response, register_exception_handlers
 
 __all__ = [
     "ALIAS_MAX_LENGTH",
@@ -75,6 +76,7 @@ __all__ = [
     "SECONDS_PER_DAY",
     "AsyncSessionLocal",
     "ApiKeyScope",
+    "AppError",
     "ConflictError",
     "ExpiredTokenError",
     "ForbiddenError",
@@ -89,6 +91,7 @@ __all__ = [
     "TokenError",
     "TokenPayload",
     "UnauthorizedError",
+    "build_error_response",
     "build_rate_limit_headers",
     "check_database",
     "check_rate_limit",

@@ -37,6 +37,7 @@ from .link_service import (
     create_link,
     delete_link,
     get_owned_link,
+    get_owned_link_by_code,
     list_links,
     update_link,
 )
@@ -96,6 +97,7 @@ __all__ = [
     "get_link_analytics",
     "get_owned_api_key",
     "get_owned_link",
+    "get_owned_link_by_code",
     "get_qr_image",
     "get_user_by_id",
     "invalidate_link_cache",

@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 
 from app.api.redirect import router as redirect_router
 from app.api.v1 import api_router, health_router
@@ -16,6 +17,7 @@ from app.core import (
     register_exception_handlers,
     settings,
 )
+from app.mcp import mcp_http_app, mcp_server
 from app.services import close_geoip_reader
 
 
@@ -31,16 +33,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         None: Управление возвращается приложению на время его работы.
 
     Notes:
-        После завершения работы приложения последовательно закрываются
-        читатель базы GeoIP, соединение с Redis и пул соединений SQLAlchemy.
+        На время работы приложения запускается менеджер MCP-сессий для
+        Streamable HTTP эндпоинта ``/mcp``. После завершения работы
+        последовательно закрываются читатель базы GeoIP, соединение с Redis
+        и пул соединений SQLAlchemy.
 
     Examples:
         >>> app = FastAPI(lifespan=lifespan)
     """
-    yield
-    close_geoip_reader()
-    await close_redis()
-    await dispose_database()
+    async with mcp_server.session_manager.run():
+        try:
+            yield
+        finally:
+            close_geoip_reader()
+            await close_redis()
+            await dispose_database()
 
 
 def create_app() -> FastAPI:
@@ -77,8 +84,12 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(api_router)
-    app.include_router(redirect_router)
 
+    # MCP Streamable HTTP эндпоинт и редирект по коротким кодам подключаются
+    # после API, чтобы не перехватывать системные пути.
+    mcp_route: Route = Route("/mcp", endpoint=mcp_http_app, include_in_schema=False)
+    app.router.routes.append(mcp_route)
+    app.include_router(redirect_router)
     register_exception_handlers(app)
 
     return app
