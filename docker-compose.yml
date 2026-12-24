@@ -43,9 +43,13 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-shortify}:${POSTGRES_PASSWORD:-shortify}@db:5432/${POSTGRES_DB:-shortify}
       REDIS_URL: redis://redis:6379/0
+      FORWARDED_ALLOW_IPS: ${SHORTIFY_NGINX_EDGE_IP:-172.31.250.10}
     volumes:
       - ./backend:/app
       - ./data:/data:ro
+    networks:
+      default:
+      edge:
     command:
       - uvicorn
       - app.main:app
@@ -55,8 +59,6 @@ services:
       - "8000"
       - --reload
       - --proxy-headers
-      - --forwarded-allow-ips
-      - "*"
     depends_on:
       db:
         condition: service_healthy
@@ -78,6 +80,8 @@ services:
         VITE_SENTRY_ENVIRONMENT: ${VITE_SENTRY_ENVIRONMENT:-development}
         VITE_SENTRY_TRACES_SAMPLE_RATE: ${VITE_SENTRY_TRACES_SAMPLE_RATE:-0}
     restart: unless-stopped
+    networks:
+      edge:
 
   nginx:
     image: nginx:1.27-alpine
@@ -91,7 +95,17 @@ services:
         condition: service_healthy
       frontend:
         condition: service_started
+    networks:
+      default:
+      edge:
+        ipv4_address: ${SHORTIFY_NGINX_EDGE_IP:-172.31.250.10}
 
 volumes:
   postgres_data:
   redis_data:
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${SHORTIFY_EDGE_SUBNET:-172.31.250.0/24}

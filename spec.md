@@ -471,7 +471,8 @@ LOG_LEVEL=INFO                    # DEBUG | INFO | WARNING | ERROR
 BASE_URL=http://localhost:8080    # Публичный URL для генерации short_url
 CORS_ORIGINS=http://localhost:5173,http://localhost:8080
 
-# Секреты и параметры JWT / API-ключей (в продакшене сгенерируйте криптостойкие значения)
+# Секреты и параметры JWT / API-ключей (в продакшене сгенерируйте криптостойкие значения;
+# значения change-me... и shortify отклоняются production-валидацией backend)
 JWT_SECRET_KEY=change-me-super-secret-jwt-key
 JWT_ALGORITHM=HS256
 API_KEY_PREFIX=shrt_
@@ -484,6 +485,8 @@ REFRESH_TOKEN_EXPIRE_DAYS=7
 # База данных и Redis
 DATABASE_URL=postgresql+asyncpg://shortify:shortify@db:5432/shortify
 REDIS_URL=redis://redis:6379/0
+# В production POSTGRES_PASSWORD обязателен (пустое значение разрешено только для dev)
+POSTGRES_PASSWORD=
 
 # Ссылки и лимиты
 DEFAULT_CODE_LENGTH=7
@@ -523,9 +526,13 @@ OTEL_TRACES_SAMPLE_RATIO=1.0
 
 # Мониторинг (docker-compose.monitoring.yml)
 GRAFANA_ADMIN_USER=admin
-GRAFANA_ADMIN_PASSWORD=change-me-strong-password
+GRAFANA_ADMIN_PASSWORD=            # обязателен для запуска Grafana; не change-me...
 GRAFANA_PORT=3000
 ALERT_WEBHOOK_URL=
+
+# Docker-сеть Nginx → backend (меняйте парой при конфликте подсети)
+# SHORTIFY_EDGE_SUBNET=172.31.250.0/24
+# SHORTIFY_NGINX_EDGE_IP=172.31.250.10
 
 # Фронтенд (при сборке)
 VITE_API_BASE_URL=

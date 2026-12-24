@@ -127,11 +127,17 @@ jobs:
         run: docker build -t shortify-frontend:ci ./frontend
 
       - name: Validate production compose config
+        env:
+          POSTGRES_PASSWORD: ci-postgres-password-9f3a1c7e
+          GRAFANA_ADMIN_PASSWORD: ci-grafana-password-7b2d4f8a
         run: |
           cp .env.example .env
           docker compose -f docker-compose.prod.yml config > /dev/null
 
       - name: Validate monitoring compose config
+        env:
+          POSTGRES_PASSWORD: ci-postgres-password-9f3a1c7e
+          GRAFANA_ADMIN_PASSWORD: ci-grafana-password-7b2d4f8a
         run: docker compose -f docker-compose.monitoring.yml config > /dev/null
 
       - name: Validate Prometheus and Alertmanager configs

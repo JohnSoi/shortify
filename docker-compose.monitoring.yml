@@ -118,7 +118,7 @@ services:
     restart: always
     logging: *default-logging
     environment:
-      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-shortify}:${POSTGRES_PASSWORD:-shortify}@db:5432/${POSTGRES_DB:-shortify}?sslmode=disable
+      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-shortify}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set to a strong unique value}@db:5432/${POSTGRES_DB:-shortify}?sslmode=disable
     networks:
       - shortify
     security_opt:
@@ -152,9 +152,10 @@ services:
     image: grafana/grafana:11.4.0
     restart: always
     logging: *default-logging
+    entrypoint: ["/bin/sh", "/etc/grafana/validate-entrypoint.sh"]
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-strong-password}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set to a strong unique value}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/shortify-overview.json
@@ -163,6 +164,7 @@ services:
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./monitoring/grafana/validate-entrypoint.sh:/etc/grafana/validate-entrypoint.sh:ro
       - grafana_data:/var/lib/grafana
     depends_on:
       - prometheus

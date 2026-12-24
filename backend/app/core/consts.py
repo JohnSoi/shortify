@@ -68,6 +68,31 @@ DEFAULT_HTTP_DETAILS: set[str] = {"Not Found", "Method Not Allowed", "Bad Reques
 
 SECONDS_PER_DAY: int = 86400
 
+PRODUCTION_SECRET_MIN_LENGTH: int = 32
+PRODUCTION_DATABASE_PASSWORD_MIN_LENGTH: int = 16
+PRODUCTION_GRAFANA_PASSWORD_MIN_LENGTH: int = 16
+PRODUCTION_SECRET_MIN_UNIQUE_CHARS: int = 8
+SECRET_PLACEHOLDER_MARKERS: tuple[str, ...] = (
+    "change-me",
+    "change_me",
+    "changeme",
+    "replace-me",
+    "replace_me",
+    "placeholder",
+    "example",
+)
+KNOWN_INSECURE_SECRET_VALUES: frozenset[str] = frozenset(
+    {
+        "shortify",
+        "admin",
+        "password",
+        "secret",
+        "change-me-super-secret-jwt-key-min-32-chars-long",
+        "change-me-random-salt-for-ip-hashing",
+        "change-me-strong-password",
+    }
+)
+
 REFRESH_COOKIE_NAME: str = "refresh_token"
 REFRESH_COOKIE_PATH: str = "/api/v1/auth"
 REFRESH_TOKEN_KEY_PREFIX: str = "refresh:"

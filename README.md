@@ -81,7 +81,13 @@ docker compose exec backend alembic check          # проверка расхо
 ## Переменные окружения (`.env`)
 
 Шаблон со всеми параметрами — в [`.env.example`](./.env.example). В продакшене обязательно
-замените секреты (`JWT_SECRET_KEY`, `IP_HASH_SALT`, `POSTGRES_PASSWORD`) на криптостойкие значения.
+замените секреты (`JWT_SECRET_KEY`, `IP_HASH_SALT`, `POSTGRES_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`)
+на криптостойкие значения: backend проверяет их при `ENVIRONMENT=production` и не запускается с
+пустыми, короткими или шаблонными `change-me...`/`shortify`. Для генерации подходящего значения:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
 ### Приложение
 
@@ -111,7 +117,7 @@ docker compose exec backend alembic check          # проверка расхо
 | Переменная | По умолчанию | Описание |
 |---|---|---|
 | `POSTGRES_USER` | `shortify` | Пользователь PostgreSQL |
-| `POSTGRES_PASSWORD` | `shortify` | Пароль PostgreSQL |
+| `POSTGRES_PASSWORD` | пусто (`shortify` только в dev) | Пароль PostgreSQL; в production и monitoring обязателен |
 | `POSTGRES_DB` | `shortify` | Имя базы данных |
 | `DATABASE_URL` | `postgresql+asyncpg://shortify:shortify@db:5432/shortify` | DSN PostgreSQL для backend |
 | `REDIS_URL` | `redis://redis:6379/0` | DSN Redis для кэша, лимитов и refresh-токенов |
@@ -342,7 +348,7 @@ API-ключ создаётся в кабинете (`/keys`) или через 
 docker compose -f docker-compose.monitoring.yml up -d
 ```
 
-- Grafana доступна только на localhost: <http://127.0.0.1:3000> (на удалённом сервере — через SSH-туннель). Логин/пароль берутся из `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (см. `.env.example`).
+- Grafana доступна только на localhost: <http://127.0.0.1:3000> (на удалённом сервере — через SSH-туннель). Логин/пароль берутся из `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (см. `.env.example`); пустой, короткий или шаблонный пароль Grafana останавливает запуск контейнера.
 - Prometheus, Alertmanager, Loki, Tempo и exporters наружу не публикуются; отладка — через `docker compose -f docker-compose.monitoring.yml exec ...`.
 - Метрики сохраняются 15 дней, логи в Loki — 7 дней (`monitoring/loki/loki.yml`), трейсы в Tempo — 7 дней (`monitoring/tempo/tempo.yml`), дашборды и datasource'ы провижинятся автоматически (`monitoring/grafana/provisioning/`).
 - Чтобы включить трейсинг backend, задайте `OTEL_ENABLED=true` в `.env` (по умолчанию `false`, чтобы не шуметь без Tempo). При запуске backend раньше Tempo первый батч экспортёра может залогировать предупреждение таймаута — последующие спаны экспортируются штатно.
@@ -356,8 +362,17 @@ docker compose -f docker-compose.monitoring.yml up -d
 [`docker-compose.prod.yml`](./docker-compose.prod.yml) и [`nginx/nginx.prod.conf`](./nginx/nginx.prod.conf).
 
 1. Подготовьте `.env` (на основе `.env.example`): задайте `BASE_URL` с `https://`, реальный
-   `CORS_ORIGINS`, надёжные `JWT_SECRET_KEY`, `IP_HASH_SALT`, `POSTGRES_PASSWORD`.
-   В прод-конфигурации `ENVIRONMENT=production` принудительно включает `Secure` у refresh-cookie.
+   `CORS_ORIGINS`, надёжные `JWT_SECRET_KEY`, `IP_HASH_SALT`, `POSTGRES_PASSWORD` и
+   `GRAFANA_ADMIN_PASSWORD` (если используется стек мониторинга). Сгенерируйте каждый секрет
+   отдельно командой из раздела «Переменные окружения»; шаблонные `change-me...` и `shortify`
+   отклоняются production-валидацией backend и проверкой Grafana. В прод-конфигурации
+   `ENVIRONMENT=production` принудительно включает `Secure` у refresh-cookie.
+   Backend доверяет `X-Forwarded-*` только статическому IP Nginx в выделенной сети `edge`
+   (`SHORTIFY_NGINX_EDGE_IP`, по умолчанию `172.31.250.10`). При конфликте подсети с локальной
+   сетью измените `SHORTIFY_EDGE_SUBNET` и `SHORTIFY_NGINX_EDGE_IP` парой. При обновлении уже
+   развёрнутого экземпляра запланируйте ротацию `JWT_SECRET_KEY`, `IP_HASH_SALT` и паролей БД/Grafana:
+   ротация JWT-секрета инвалидирует ранее выданные access-токены (потребуется повторный вход), а
+   смена `IP_HASH_SALT` не позволит сопоставлять старые IP-хэши и `visitor_hash` с новыми.
 2. Положите TLS-сертификаты в `nginx/certs/`:
    - `fullchain.pem`
    - `privkey.pem`

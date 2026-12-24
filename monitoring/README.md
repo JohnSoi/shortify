@@ -15,8 +15,9 @@ docker compose -f docker-compose.monitoring.yml up -d
 После запуска:
 
 - **Grafana:** <http://127.0.0.1:3000> (порт привязан только к loopback; на удалённом сервере
-  используйте SSH-туннель). Логин/пароль — `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`
-  из корневого `.env`.
+  используйте SSH-туннель). Логин — `GRAFANA_ADMIN_USER`, пароль — `GRAFANA_ADMIN_PASSWORD`
+  из корневого `.env`; пароль обязателен, пустое, короткое или шаблонное значение останавливает
+  запуск контейнера Grafana.
 - **Prometheus, Alertmanager, Loki и exporters** наружу не публикуются. Для отладки:
 
   ```bash
