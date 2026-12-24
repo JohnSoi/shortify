@@ -36,6 +36,32 @@ RATE_LIMIT_EXCEEDED_TOTAL: Counter = Counter(
     "Запросы, отклонённые rate limiter'ом",
     ["scope"],
 )
+MCP_TOOL_CALLS_TOTAL: Counter = Counter(
+    "shortify_mcp_tool_calls_total",
+    "Вызовы MCP-инструментов",
+    ["tool", "status"],
+)
+MCP_TOOL_CALL_DURATION_SECONDS: Histogram = Histogram(
+    "shortify_mcp_tool_call_duration_seconds",
+    "Длительность выполнения MCP-инструментов в секундах",
+    ["tool"],
+    buckets=HTTP_DURATION_BUCKETS,
+)
+CACHE_REQUESTS_TOTAL: Counter = Counter(
+    "shortify_cache_requests_total",
+    "Обращения к кэшам Redis",
+    ["cache", "result"],
+)
+BACKGROUND_ERRORS_TOTAL: Counter = Counter(
+    "shortify_background_errors_total",
+    "Ошибки фоновых задач",
+    ["task"],
+)
+GEOIP_FALLBACK_TOTAL: Counter = Counter(
+    "shortify_geoip_fallback_total",
+    "Случаи fallback при определении GeoIP",
+    ["reason"],
+)
 
 
 def record_http_request(
@@ -142,6 +168,93 @@ def record_rate_limit_exceeded(redis_key: str) -> None:
     """
     scope: str = _resolve_rate_limit_scope(redis_key)
     RATE_LIMIT_EXCEEDED_TOTAL.labels(scope=scope).inc()
+
+
+def record_mcp_tool_call(*, tool: str, status: str, duration_seconds: float) -> None:
+    """
+    Учитывает вызов MCP-инструмента и длительность его выполнения.
+
+    Args:
+        tool: Имя MCP-инструмента (``shorten_url``, ``get_link`` и т. д.).
+        status: Итог вызова: ``ok`` или ``error``.
+        duration_seconds: Длительность выполнения инструмента в секундах.
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Notes:
+        Вызывается из ``McpToolMetricsMiddleware``, оборачивающего
+        ``tools/call`` в MCP SDK. Метка ``tool`` ограничена именами
+        зарегистрированных инструментов.
+
+    Examples:
+        >>> record_mcp_tool_call(tool="shorten_url", status="ok", duration_seconds=0.05)
+    """
+    MCP_TOOL_CALLS_TOTAL.labels(tool=tool, status=status).inc()
+    MCP_TOOL_CALL_DURATION_SECONDS.labels(tool=tool).observe(max(duration_seconds, 0.0))
+
+
+def record_cache_request(*, cache: str, result: str) -> None:
+    """
+    Учитывает обращение к кэшу Redis.
+
+    Args:
+        cache: Имя кэша: ``redirect`` или ``qr``.
+        result: Результат обращения: ``hit`` или ``miss``.
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Notes:
+        Используется в сервисах редиректов и QR-кодов для расчёта cache
+        hit ratio на дашбордах.
+
+    Examples:
+        >>> record_cache_request(cache="redirect", result="hit")
+    """
+    CACHE_REQUESTS_TOTAL.labels(cache=cache, result=result).inc()
+
+
+def record_background_error(task: str) -> None:
+    """
+    Учитывает ошибку фоновой задачи.
+
+    Args:
+        task: Имя фоновой задачи (например, ``analytics_record_click``).
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Notes:
+        Фоновые задачи не должны ломать HTTP-ответ, поэтому их ошибки
+        логируются и учитываются этой метрикой.
+
+    Examples:
+        >>> record_background_error("analytics_record_click")
+    """
+    BACKGROUND_ERRORS_TOTAL.labels(task=task).inc()
+
+
+def record_geoip_fallback(reason: str) -> None:
+    """
+    Учитывает переход на fallback при определении местоположения по GeoIP.
+
+    Args:
+        reason: Причина fallback: ``missing_db``, ``open_error`` или
+            ``lookup_error``.
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Notes:
+        Отсутствие базы GeoLite2 или ошибка чтения не являются ошибкой
+        запроса: приложение продолжает работу, а метрика помогает заметить
+        деградацию аналитики.
+
+    Examples:
+        >>> record_geoip_fallback("missing_db")
+    """
+    GEOIP_FALLBACK_TOTAL.labels(reason=reason).inc()
 
 
 def render_metrics() -> tuple[bytes, str]:

@@ -130,3 +130,15 @@ jobs:
         run: |
           cp .env.example .env
           docker compose -f docker-compose.prod.yml config > /dev/null
+
+      - name: Validate monitoring compose config
+        run: docker compose -f docker-compose.monitoring.yml config > /dev/null
+
+      - name: Validate Prometheus and Alertmanager configs
+        run: |
+          docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" \
+            --entrypoint /bin/promtool prom/prometheus:v2.55.1 \
+            check config /etc/prometheus/prometheus.yml
+          docker run --rm -v "$PWD/monitoring/alertmanager:/etc/alertmanager:ro" \
+            --entrypoint /bin/amtool prom/alertmanager:v0.27.0 \
+            check-config /etc/alertmanager/alertmanager.yml

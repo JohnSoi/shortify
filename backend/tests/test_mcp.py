@@ -14,6 +14,7 @@ from fastapi import status
 from httpx import AsyncClient, Response
 from mcp.client.client import Client
 from mcp.client.streamable_http import streamable_http_client
+from prometheus_client import REGISTRY
 from sqlalchemy import select
 
 from app.core import AsyncSessionLocal, settings
@@ -393,3 +394,8 @@ async def test_mcp_tools_scopes_and_rate_limit(
         await _run_full_tool_cycle(api_client)
         await _run_scope_checks(api_client)
         await _run_rate_limit_check(api_client, monkeypatch)
+
+    mcp_calls: float = float(
+        REGISTRY.get_sample_value("shortify_mcp_tool_calls_total", {"tool": "shorten_url", "status": "ok"}) or 0.0
+    )
+    assert mcp_calls >= 1.0

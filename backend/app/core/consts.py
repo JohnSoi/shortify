@@ -160,6 +160,17 @@ HTTP_DURATION_BUCKETS: tuple[float, ...] = (
     10.0,
 )
 
+CACHE_NAME_REDIRECT: str = "redirect"
+CACHE_NAME_QR: str = "qr"
+CACHE_RESULT_HIT: str = "hit"
+CACHE_RESULT_MISS: str = "miss"
+
+BACKGROUND_TASK_ANALYTICS_RECORD_CLICK: str = "analytics_record_click"
+
+GEOIP_FALLBACK_MISSING_DB: str = "missing_db"
+GEOIP_FALLBACK_OPEN_ERROR: str = "open_error"
+GEOIP_FALLBACK_LOOKUP_ERROR: str = "lookup_error"
+
 RATE_LIMIT_LUA_SCRIPT: str = """
 local current = redis.call("INCR", KEYS[1])
 local ttl = redis.call("TTL", KEYS[1])

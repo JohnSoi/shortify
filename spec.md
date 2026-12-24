@@ -119,6 +119,14 @@ Shortify/
 ├── nginx/
 │   ├── nginx.conf              # Базовый конфиг reverse proxy для разработки
 │   └── nginx.prod.conf         # Прод-конфиг с подготовкой под HTTPS
+├── docker-compose.monitoring.yml
+├── monitoring/
+│   ├── prometheus/             # prometheus.yml и alerts.yml
+│   ├── alertmanager/           # Маршрутизация и webhook-шаблон
+│   ├── loki/                   # Конфигурация хранилища логов
+│   ├── promtail/               # Сбор Docker-логов
+│   ├── blackbox/               # HTTPS/TLS-пробы
+│   └── grafana/                # Provisioning и JSON-дашборды
 ├── backend/
 │   ├── Dockerfile
 │   ├── pyproject.toml          # Зависимости, конфиги ruff, mypy, pytest
@@ -176,6 +184,8 @@ Shortify/
 │   │   │   └── redirect.py     # GET /{short_code} и проверка пароля
 │   │   └── mcp/
 │   │       ├── __init__.py
+│   │       ├── consts.py       # Константы MCP-пакета
+│   │       ├── metrics.py      # Middleware метрик MCP-инструментов
 │   │       ├── server.py       # Инстанс FastMCP и инструменты
 │   │       └── auth.py         # Middleware проверки API-ключа для /mcp
 │   └── tests/
@@ -826,9 +836,11 @@ VITE_API_BASE_URL=
 | `shortify_redirects_total` | Counter | `result` (`ok`, `password`, `expired`, `not_found`) | Результаты переходов по коротким ссылкам |
 | `shortify_links_created_total` | Counter | `created_via` (`guest`, `web`, `api_key`, `mcp`) | Созданные ссылки по источнику |
 | `shortify_rate_limit_exceeded_total` | Counter | `scope` (`guest_create`, `auth`, `password_attempt`, `redirect`, `api_key`, `other`) | Отказы `429` по сценариям лимитов |
-| `shortify_mcp_tool_calls_total` | Counter | `tool`, `status` | Вызовы MCP-инструментов (этап 12) |
-| `shortify_cache_requests_total` | Counter | `cache`, `result` (`hit`, `miss`) | Эффективность кэша редиректов/QR (этап 12) |
-| `shortify_background_errors_total` | Counter | `task` | Ошибки фоновых задач (аналитика, GeoIP) (этап 12) |
+| `shortify_mcp_tool_calls_total` | Counter | `tool`, `status` (`ok`, `error`) | Вызовы MCP-инструментов |
+| `shortify_mcp_tool_call_duration_seconds` | Histogram | `tool` | Длительность выполнения MCP-инструментов |
+| `shortify_cache_requests_total` | Counter | `cache` (`redirect`, `qr`), `result` (`hit`, `miss`) | Эффективность кэша редиректов/QR |
+| `shortify_background_errors_total` | Counter | `task` (`analytics_record_click`) | Ошибки фоновых задач |
+| `shortify_geoip_fallback_total` | Counter | `reason` (`missing_db`, `open_error`, `lookup_error`) | Случаи fallback при определении GeoIP |
 
 Эндпоинт `GET /metrics` (вне OpenAPI) доступен на backend только из внутренней сети и возвращает формат Prometheus (`text/plain; version=0.0.4`). В публичных Nginx-конфигах `/metrics` возвращает `404`, а `metrics` входит в `RESERVED_ALIASES`.
 
@@ -844,7 +856,7 @@ VITE_API_BASE_URL=
 - Redis: недоступность, заполнение памяти, eviction/ошибки;
 - диск хоста > 80–85 %, недоступность сервисов;
 - TLS-сертификат истекает менее чем через 14 дней;
-- бэкап PostgreSQL не выполнялся дольше регламента.
+- бэкап PostgreSQL не выполнялся дольше регламента (подключается после появления метрики бэкапов, например `shortify_last_backup_timestamp_seconds` через `node_exporter` textfile collector).
 
 Уведомления — Telegram/email/webhook через Alertmanager или Grafana Alerting.
 
@@ -852,14 +864,14 @@ VITE_API_BASE_URL=
 
 | Задача | Инструмент |
 |---|---|
-| Метрики | Prometheus + `node_exporter`, `postgres_exporter`, `redis_exporter` |
+| Метрики | Prometheus + `node_exporter`, `postgres_exporter`, `redis_exporter`, `blackbox_exporter` |
 | Дашборды и алерты | Grafana (+ Alertmanager или Grafana Alerting) |
 | Логи | Loki + Promtail/Grafana Alloy |
-| Доступность снаружи | Uptime Kuma или внешняя проверка `/health` |
+| Доступность снаружи | Uptime Kuma, blackbox-проба HTTPS или внешняя проверка `/health` |
 | Ошибки исключений | Sentry или self-hosted GlitchTip (этап 13) |
 | Трассировка | OpenTelemetry → Tempo/Jaeger (этап 13) |
 
-Мониторинг выносится в отдельный `docker-compose.monitoring.yml` или профиль `monitoring`, чтобы не утяжелять основной стек.
+Мониторинг вынесен в отдельный `docker-compose.monitoring.yml` (каталог `monitoring/`) и использует внешнюю сеть `shortify_default`, чтобы не утяжелять основной стек. Сервисы мониторинга не публикуются наружу; Grafana проброшена только на `127.0.0.1`.
 
 ### 11.6 Чек-лист внедрения наблюдаемости
 
@@ -872,11 +884,11 @@ VITE_API_BASE_URL=
 - [x] Ротация Docker-логов в `docker-compose.prod.yml`.
 - [x] Тесты `tests/test_observability.py`; `ruff`/`mypy`/`radon`/`pytest` зелёные (117 passed).
 
-**Этап 12 — стек мониторинга:**
-- [ ] `docker-compose.monitoring.yml` (Prometheus, Grafana, Loki, exporters, Alertmanager).
-- [ ] Расширенные метрики MCP/кэша/фоновых задач.
-- [ ] Дашборды Grafana и правила алертов; проверено тестовое срабатывание.
-- [ ] Сервисы мониторинга не доступны публично без защиты; documented в README.
+**Этап 12 — стек мониторинга (внедрено):**
+- [x] `docker-compose.monitoring.yml` (Prometheus, Grafana, Alertmanager, Loki, Promtail, `node_exporter`, `postgres_exporter`, `redis_exporter`, `blackbox_exporter`) и конфиги в `monitoring/`.
+- [x] Расширенные метрики MCP (вызовы и длительность), кэша редиректов/QR, фоновых ошибок и GeoIP fallback.
+- [x] Дашборды Grafana (`shortify-overview`, `shortify-infrastructure`) и 14 правил алертов; проверено реальное срабатывание `ShortifyBackendDown` с доставкой в Alertmanager.
+- [x] Сервисы мониторинга не публикуются наружу (Grafana только на `127.0.0.1`); запуск и доступ описаны в README; webhook Alertmanager настраивается через `ALERT_WEBHOOK_URL`.
 
 **Этап 13 — трейсинг, ошибки, аудит (опционально):**
 - [ ] Sentry/GlitchTip для backend и frontend с тегом `request_id`.

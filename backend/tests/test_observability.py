@@ -15,7 +15,12 @@ from prometheus_client import REGISTRY
 from app.core import (
     JsonLogFormatter,
     RequestContextMiddleware,
+    is_reserved_alias,
+    record_background_error,
+    record_cache_request,
+    record_geoip_fallback,
     record_link_created,
+    record_mcp_tool_call,
     record_rate_limit_exceeded,
     record_redirect_result,
 )
@@ -196,6 +201,26 @@ def test_metrics_helpers_and_endpoint(client: TestClient) -> None:
     record_rate_limit_exceeded("rl:auth:203.0.113.10")
     assert REGISTRY.get_sample_value("shortify_rate_limit_exceeded_total", rate_labels) == rate_before + 1.0
 
+    mcp_labels: dict[str, str] = {"tool": "shorten_url", "status": "ok"}
+    mcp_before: float = float(REGISTRY.get_sample_value("shortify_mcp_tool_calls_total", mcp_labels) or 0.0)
+    record_mcp_tool_call(tool="shorten_url", status="ok", duration_seconds=0.05)
+    assert REGISTRY.get_sample_value("shortify_mcp_tool_calls_total", mcp_labels) == mcp_before + 1.0
+
+    cache_labels: dict[str, str] = {"cache": "redirect", "result": "hit"}
+    cache_before: float = float(REGISTRY.get_sample_value("shortify_cache_requests_total", cache_labels) or 0.0)
+    record_cache_request(cache="redirect", result="hit")
+    assert REGISTRY.get_sample_value("shortify_cache_requests_total", cache_labels) == cache_before + 1.0
+
+    bg_labels: dict[str, str] = {"task": "analytics_record_click"}
+    bg_before: float = float(REGISTRY.get_sample_value("shortify_background_errors_total", bg_labels) or 0.0)
+    record_background_error("analytics_record_click")
+    assert REGISTRY.get_sample_value("shortify_background_errors_total", bg_labels) == bg_before + 1.0
+
+    geo_labels: dict[str, str] = {"reason": "missing_db"}
+    geo_before: float = float(REGISTRY.get_sample_value("shortify_geoip_fallback_total", geo_labels) or 0.0)
+    record_geoip_fallback("missing_db")
+    assert REGISTRY.get_sample_value("shortify_geoip_fallback_total", geo_labels) == geo_before + 1.0
+
     not_found = client.get("/api/v1/unknown")
     unauthorized = client.get("/api/v1/auth/me")
     metrics_response = client.get("/metrics")
@@ -212,13 +237,15 @@ def test_metrics_helpers_and_endpoint(client: TestClient) -> None:
     assert "shortify_redirects_total" in metrics_response.text
     assert "shortify_links_created_total" in metrics_response.text
     assert "shortify_rate_limit_exceeded_total" in metrics_response.text
+    assert "shortify_mcp_tool_calls_total" in metrics_response.text
+    assert "shortify_cache_requests_total" in metrics_response.text
+    assert "shortify_background_errors_total" in metrics_response.text
+    assert "shortify_geoip_fallback_total" in metrics_response.text
 
 
 def test_metrics_is_reserved_alias() -> None:
     """
     Слово metrics зарезервировано и не может быть кастомным алиасом.
     """
-    from app.core import is_reserved_alias
-
     assert is_reserved_alias("metrics") is True
     assert is_reserved_alias("METRICS") is True

@@ -9,7 +9,13 @@ from typing import Any
 from geoip2.database import Reader
 from geoip2.errors import AddressNotFoundError
 
-from app.core import settings
+from app.core import (
+    GEOIP_FALLBACK_LOOKUP_ERROR,
+    GEOIP_FALLBACK_MISSING_DB,
+    GEOIP_FALLBACK_OPEN_ERROR,
+    record_geoip_fallback,
+    settings,
+)
 
 from .types import GeoLocation
 
@@ -43,6 +49,7 @@ def get_geoip_reader() -> Any | None:
 
     if not path or not Path(path).is_file():
         close_geoip_reader()
+        record_geoip_fallback(GEOIP_FALLBACK_MISSING_DB)
 
         return None
 
@@ -54,6 +61,7 @@ def get_geoip_reader() -> Any | None:
     try:
         reader: Reader = Reader(path)
     except Exception:
+        record_geoip_fallback(GEOIP_FALLBACK_OPEN_ERROR)
         logger.warning("Не удалось открыть базу GeoIP по пути %s", path, exc_info=True)
 
         return None
@@ -120,6 +128,7 @@ def lookup_ip_location(ip_address: str) -> GeoLocation | None:
     except AddressNotFoundError:
         return None
     except Exception:
+        record_geoip_fallback(GEOIP_FALLBACK_LOOKUP_ERROR)
         logger.debug("Ошибка определения местоположения по базе GeoIP", exc_info=True)
 
         return None

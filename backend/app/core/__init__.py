@@ -8,6 +8,14 @@
 from .config import settings
 from .consts import (
     ALIAS_MAX_LENGTH,
+    BACKGROUND_TASK_ANALYTICS_RECORD_CLICK,
+    CACHE_NAME_QR,
+    CACHE_NAME_REDIRECT,
+    CACHE_RESULT_HIT,
+    CACHE_RESULT_MISS,
+    GEOIP_FALLBACK_LOOKUP_ERROR,
+    GEOIP_FALLBACK_MISSING_DB,
+    GEOIP_FALLBACK_OPEN_ERROR,
     MAX_URL_LENGTH,
     METRICS_ROUTE_PATH,
     RATE_LIMIT_API_KEY_PREFIX,
@@ -43,7 +51,11 @@ from .exceptions import (
 )
 from .logging import JsonLogFormatter, configure_logging
 from .metrics import (
+    record_background_error,
+    record_cache_request,
+    record_geoip_fallback,
     record_link_created,
+    record_mcp_tool_call,
     record_rate_limit_exceeded,
     record_redirect_result,
     render_metrics,
@@ -76,6 +88,14 @@ from .utils import build_error_response, register_exception_handlers
 
 __all__ = [
     "ALIAS_MAX_LENGTH",
+    "BACKGROUND_TASK_ANALYTICS_RECORD_CLICK",
+    "CACHE_NAME_QR",
+    "CACHE_NAME_REDIRECT",
+    "CACHE_RESULT_HIT",
+    "CACHE_RESULT_MISS",
+    "GEOIP_FALLBACK_LOOKUP_ERROR",
+    "GEOIP_FALLBACK_MISSING_DB",
+    "GEOIP_FALLBACK_OPEN_ERROR",
     "MAX_URL_LENGTH",
     "METRICS_ROUTE_PATH",
     "RATE_LIMIT_API_KEY_PREFIX",
@@ -133,7 +153,11 @@ __all__ = [
     "hash_ip_address",
     "hash_password",
     "is_reserved_alias",
+    "record_background_error",
+    "record_cache_request",
+    "record_geoip_fallback",
     "record_link_created",
+    "record_mcp_tool_call",
     "record_rate_limit_exceeded",
     "record_redirect_result",
     "redis_client",

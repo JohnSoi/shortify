@@ -10,9 +10,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import (
+    CACHE_NAME_REDIRECT,
+    CACHE_RESULT_HIT,
+    CACHE_RESULT_MISS,
     GoneError,
     NotFoundError,
     UnauthorizedError,
+    record_cache_request,
     settings,
     verify_password,
 )
@@ -135,8 +139,11 @@ async def resolve_link_for_redirect(
     cached: CachedLink | None = await _get_cached_link(redis, short_code)
 
     if cached is not None:
+        record_cache_request(cache=CACHE_NAME_REDIRECT, result=CACHE_RESULT_HIT)
+
         return cached
 
+    record_cache_request(cache=CACHE_NAME_REDIRECT, result=CACHE_RESULT_MISS)
     statement = select(Link).where(func.lower(Link.short_code) == short_code.lower())
     link: Link | None = await session.scalar(statement)
 

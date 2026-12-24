@@ -10,7 +10,12 @@ from typing import Any
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import AsyncSessionLocal, compute_visitor_hash
+from app.core import (
+    BACKGROUND_TASK_ANALYTICS_RECORD_CLICK,
+    AsyncSessionLocal,
+    compute_visitor_hash,
+    record_background_error,
+)
 from app.models import ClickEvent, Link
 from app.schemas import (
     AnalyticsResponse,
@@ -103,6 +108,7 @@ async def record_click(
             await session.execute(update(Link).where(Link.id == link_id).values(clicks_count=Link.clicks_count + 1))
             await session.commit()
     except Exception:
+        record_background_error(BACKGROUND_TASK_ANALYTICS_RECORD_CLICK)
         logger.exception("Не удалось записать клик для ссылки %s", link_id)
 
 

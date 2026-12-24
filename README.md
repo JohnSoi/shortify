@@ -301,9 +301,35 @@ API-ключ создаётся в кабинете (`/keys`) или через 
 
 - **Логи backend** — структурированный JSON в `stderr` (поля `timestamp`, `level`, `service`, `logger`, `message`, `request_id`, при необходимости `exception` и `extra`). Пароли, токены, cookie, `Authorization`, `plain_key`, `shrt_...` и `Bearer ...` автоматически редактируются в `[REDACTED]`.
 - **`X-Request-ID`** — Nginx генерирует `$request_id` и передаёт его в backend; backend валидирует заголовок (или генерирует новый), возвращает его клиенту и пишет во все логи запроса. Access-логи backend (`shortify.access`) и Nginx (`shortify_json`) — JSON-строки с общим `request_id`.
-- **Метрики** — внутренний `GET /metrics` в формате Prometheus: HTTP-запросы и латентность, результаты редиректов, созданные ссылки по `created_via`, отказы rate limiter'а по сценариям. Через публичный Nginx `/metrics` возвращает `404`; сбор выполняется из внутренней Docker-сети (`http://backend:8000/metrics`).
+- **Метрики** — внутренний `GET /metrics` в формате Prometheus: HTTP-запросы и латентность, результаты редиректов, созданные ссылки по `created_via`, отказы rate limiter'а по сценариям, вызовы и длительность MCP-инструментов, попадания/промахи кэша редиректов и QR, ошибки фоновых задач и GeoIP fallback. Через публичный Nginx `/metrics` возвращает `404`; сбор выполняется из внутренней Docker-сети (`http://backend:8000/metrics`).
 - **Ротация логов** — в `docker-compose.prod.yml` для всех сервисов настроен драйвер `json-file` с `max-size: 10m` и `max-file: 5`.
-- **Развитие** — поэтапный план внедрения Prometheus + Grafana + Loki, дашбордов, алертов, Sentry/OpenTelemetry и аудита описан в [`spec.md`](./spec.md) (Этапы 11–13, §11).
+- **Развитие** — поэтапный план внедрения Sentry/OpenTelemetry и аудита описан в [`spec.md`](./spec.md) (Этапы 11–13, §11).
+
+### Стек мониторинга (Prometheus + Grafana + Loki)
+
+Дополнительный стек описан в [`docker-compose.monitoring.yml`](./docker-compose.monitoring.yml) и каталоге [`monitoring/`](./monitoring):
+
+| Сервис | Назначение |
+|---|---|
+| `prometheus` | Сбор метрик backend (`/metrics`), exporters и blackbox-probe |
+| `alertmanager` | Маршрутизация алертов; webhook задаётся через `ALERT_WEBHOOK_URL` |
+| `loki` + `promtail` | Централизованный сбор JSON-логов контейнеров проекта `shortify` |
+| `grafana` | Дашборды «Shortify — Обзор» и «Shortify — Инфраструктура» |
+| `node_exporter`, `postgres_exporter`, `redis_exporter` | Метрики хоста, PostgreSQL и Redis |
+| `blackbox_exporter` | Проверка HTTPS `/health` и срока действия TLS-сертификата |
+
+Запуск (основной стек должен быть уже поднят — используется его сеть `shortify_default`):
+
+```bash
+docker compose -f docker-compose.monitoring.yml up -d
+```
+
+- Grafana доступна только на localhost: <http://127.0.0.1:3000> (на удалённом сервере — через SSH-туннель). Логин/пароль берутся из `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (см. `.env.example`).
+- Prometheus, Alertmanager, Loki и exporters наружу не публикуются; отладка — через `docker compose -f docker-compose.monitoring.yml exec ...`.
+- Метрики сохраняются 15 дней, логи в Loki — 7 дней (`monitoring/loki/loki.yml`), дашборды и datasource'ы провижинятся автоматически (`monitoring/grafana/provisioning/`).
+- Правила алертов — в [`monitoring/prometheus/alerts.yml`](./monitoring/prometheus/alerts.yml): доступность backend/PostgreSQL/Redis, доля 5xx, p95 latency, всплеск `429`, ошибки фоновых задач, GeoIP fallback, диск, соединения PostgreSQL, память/eviction Redis, TLS-сертификат и HTTPS-проверка.
+- Для уведомлений в Telegram/email/webhook задайте `ALERT_WEBHOOK_URL` в `.env` (Alertmanager отправит JSON на этот URL); без него алерты видны в UI Alertmanager.
+- Алерт об устаревании бэкапа PostgreSQL подключается после появления метрики бэкапов (например, `shortify_last_backup_timestamp_seconds` через `node_exporter` textfile collector).
 
 ## Продакшен-развёртывание
 
@@ -384,7 +410,7 @@ npm run build
 - **Backend:** `ruff check`, `ruff format --check`, `mypy`, `radon`, `alembic upgrade head`, `pytest`
   с сервис-контейнерами PostgreSQL 16 и Redis 7;
 - **Frontend:** `npm ci`, `npm run typecheck`, `npm run build`;
-- **Docker:** сборку образов backend и frontend и валидацию `docker-compose.prod.yml`.
+- **Docker:** сборку образов backend и frontend, валидацию `docker-compose.prod.yml` и `docker-compose.monitoring.yml`.
 
 ## Структура
 
@@ -396,10 +422,18 @@ npm run build
 │   ├── nginx.prod.conf       # Продакшен-конфиг (HTTPS, security-заголовки, gzip, кэш)
 │   ├── certs/                # TLS-сертификаты (не коммитятся)
 │   └── acme/                 # Webroot для ACME HTTP-челленджа
+├── monitoring/
+│   ├── prometheus/           # Конфигурация сбора метрик и правила алертов
+│   ├── alertmanager/         # Маршрутизация алертов и webhook-шаблон
+│   ├── loki/                 # Хранилище логов
+│   ├── promtail/             # Сбор Docker-логов
+│   ├── blackbox/             # HTTPS/TLS-пробы
+│   └── grafana/              # Provisioning datasource'ов и дашборды
 ├── data/                     # Каталог для GeoLite2-City.mmdb (опционально)
 ├── .github/workflows/ci.yml  # CI
 ├── docker-compose.yml        # Dev-окружение
 ├── docker-compose.prod.yml   # Продакшен-окружение
+├── docker-compose.monitoring.yml  # Мониторинг (Prometheus, Grafana, Loki)
 ├── .env.example              # Шаблон переменных окружения
 ├── spec.md                   # Техническая спецификация
 └── AGENTS.md                 # Правила проекта для ИИ-агентов

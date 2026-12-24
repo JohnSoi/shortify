@@ -9,7 +9,13 @@ from typing import Any
 
 import segno
 
-from app.core import settings
+from app.core import (
+    CACHE_NAME_QR,
+    CACHE_RESULT_HIT,
+    CACHE_RESULT_MISS,
+    record_cache_request,
+    settings,
+)
 
 from .consts import (
     QR_BORDER_MODULES,
@@ -121,11 +127,13 @@ async def get_qr_image(
             raw_text: str = cached.decode("ascii") if isinstance(cached, bytes) else str(cached)
             content: bytes = base64.b64decode(raw_text, validate=True)
             cached_image: QrImage = QrImage(content=content, media_type=media_type)
+            record_cache_request(cache=CACHE_NAME_QR, result=CACHE_RESULT_HIT)
 
             return cached_image
         except (binascii.Error, ValueError, UnicodeDecodeError):
             await redis.delete(key)
 
+    record_cache_request(cache=CACHE_NAME_QR, result=CACHE_RESULT_MISS)
     image: QrImage = render_qr_image(url, fmt=fmt, size=size)
     encoded: str = base64.b64encode(image.content).decode("ascii")
     await redis.set(key, encoded, ex=settings.qr_cache_ttl_seconds)
