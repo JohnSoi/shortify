@@ -24,6 +24,8 @@ API-ключи со scopes и встроенный **MCP-сервер** для �
 - редиректы `302 Found` с кэшем в Redis и мгновенной инвалидацией при изменении/удалении ссылки;
 - защита паролем (Argon2id), срок действия (`expires_at`) и ручное отключение ссылки;
 - rate limiting на Redis с заголовками `X-RateLimit-Limit/Remaining/Reset` и `Retry-After` при `429`;
+- структурированные JSON-логи с `X-Request-ID`, редакцией секретов и ротацией Docker-логов;
+- внутренние Prometheus-метрики `GET /metrics` (не публикуются через Nginx);
 - интерфейс на русском и английском языках (`RU / EN`), светлая и тёмная темы;
 - сырые IP-адреса посетителей не сохраняются в PostgreSQL (только солёные хэши);
 - graceful fallback по GeoIP: без файла `GeoLite2-City.mmdb` сервис работает штатно (`geoip: false`).
@@ -87,6 +89,7 @@ docker compose exec backend alembic check          # проверка расхо
 |---|---|---|
 | `APP_NAME` | `Shortify` | Название приложения |
 | `ENVIRONMENT` | `development` | `development` или `production` (включает `Secure` у refresh cookie) |
+| `LOG_LEVEL` | `INFO` | Уровень JSON-логирования: `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `BASE_URL` | `http://localhost:8080` | Публичный URL для генерации `short_url` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:8080` | Разрешённые origin'ы через запятую |
 
@@ -293,6 +296,14 @@ API-ключ создаётся в кабинете (`/keys`) или через 
 
 Ссылки, созданные через MCP, получают `created_via: "mcp"`. При нехватке scope инструмент
 возвращает понятную ошибку, неверный/отозванный/просроченный ключ — `401`.
+
+## Наблюдаемость
+
+- **Логи backend** — структурированный JSON в `stderr` (поля `timestamp`, `level`, `service`, `logger`, `message`, `request_id`, при необходимости `exception` и `extra`). Пароли, токены, cookie, `Authorization`, `plain_key`, `shrt_...` и `Bearer ...` автоматически редактируются в `[REDACTED]`.
+- **`X-Request-ID`** — Nginx генерирует `$request_id` и передаёт его в backend; backend валидирует заголовок (или генерирует новый), возвращает его клиенту и пишет во все логи запроса. Access-логи backend (`shortify.access`) и Nginx (`shortify_json`) — JSON-строки с общим `request_id`.
+- **Метрики** — внутренний `GET /metrics` в формате Prometheus: HTTP-запросы и латентность, результаты редиректов, созданные ссылки по `created_via`, отказы rate limiter'а по сценариям. Через публичный Nginx `/metrics` возвращает `404`; сбор выполняется из внутренней Docker-сети (`http://backend:8000/metrics`).
+- **Ротация логов** — в `docker-compose.prod.yml` для всех сервисов настроен драйвер `json-file` с `max-size: 10m` и `max-file: 5`.
+- **Развитие** — поэтапный план внедрения Prometheus + Grafana + Loki, дашбордов, алертов, Sentry/OpenTelemetry и аудита описан в [`spec.md`](./spec.md) (Этапы 11–13, §11).
 
 ## Продакшен-развёртывание
 

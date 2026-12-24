@@ -1,9 +1,16 @@
 name: shortify
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     image: postgres:16-alpine
     restart: always
+    logging: *default-logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-shortify}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shortify}
@@ -22,6 +29,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: always
+    logging: *default-logging
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis_data:/data
@@ -38,6 +46,7 @@ services:
     build:
       context: ./backend
     restart: always
+    logging: *default-logging
     env_file:
       - .env
     environment:
@@ -65,6 +74,7 @@ services:
     build:
       context: ./frontend
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
       interval: 15s
@@ -77,6 +87,7 @@ services:
   nginx:
     image: nginx:1.27-alpine
     restart: always
+    logging: *default-logging
     ports:
       - "80:80"
       - "443:443"

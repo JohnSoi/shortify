@@ -17,6 +17,7 @@ from app.core import (
     InvalidURLError,
     NotFoundError,
     hash_password,
+    record_link_created,
     settings,
     validate_alias,
     validate_url,
@@ -112,6 +113,7 @@ async def create_link(
             raise ConflictError("Алиас уже занят") from exc
 
         await session.refresh(link)
+        record_link_created(created_via)
 
         return link
 
@@ -137,6 +139,7 @@ async def create_link(
             continue
 
         await session.refresh(generated_link)
+        record_link_created(created_via)
 
         return generated_link
 

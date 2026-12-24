@@ -7,6 +7,7 @@ import re
 from fastapi import status
 
 UTF8_ENCODING: str = "utf-8"
+API_V1_PATH_PREFIX: str = "/api/v1"
 
 MAX_URL_LENGTH: int = 2048
 ALIAS_MIN_LENGTH: int = 3
@@ -41,6 +42,7 @@ RESERVED_ALIASES: frozenset[str] = frozenset(
         "robots.txt",
         "sitemap.xml",
         "admin",
+        "metrics",
     }
 )
 
@@ -80,6 +82,83 @@ RATE_LIMIT_LIMIT_HEADER: str = "X-RateLimit-Limit"
 RATE_LIMIT_REMAINING_HEADER: str = "X-RateLimit-Remaining"
 RATE_LIMIT_RESET_HEADER: str = "X-RateLimit-Reset"
 RETRY_AFTER_HEADER: str = "Retry-After"
+
+REDIRECT_RESULT_OK: str = "ok"
+REDIRECT_RESULT_PASSWORD: str = "password"
+REDIRECT_RESULT_EXPIRED: str = "expired"
+REDIRECT_RESULT_NOT_FOUND: str = "not_found"
+
+RATE_LIMIT_SCOPE_OTHER: str = "other"
+RATE_LIMIT_SCOPE_PREFIXES: tuple[tuple[str, str], ...] = (
+    (RATE_LIMIT_API_KEY_PREFIX, "api_key"),
+    (RATE_LIMIT_AUTH_KEY_PREFIX, "auth"),
+    (RATE_LIMIT_GUEST_CREATE_KEY_PREFIX, "guest_create"),
+    (RATE_LIMIT_PASSWORD_KEY_PREFIX, "password_attempt"),
+    (RATE_LIMIT_REDIRECT_KEY_PREFIX, "redirect"),
+)
+
+LOG_SERVICE_NAME: str = "shortify-backend"
+ACCESS_LOGGER_NAME: str = "shortify.access"
+REQUEST_ID_HEADER: str = "X-Request-ID"
+REQUEST_ID_PATTERN: re.Pattern[str] = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+LOG_PATH_MAX_LENGTH: int = 256
+LOG_REDACTED_VALUE: str = "[REDACTED]"
+LOG_SENSITIVE_KEY_PARTS: tuple[str, ...] = (
+    "password",
+    "token",
+    "authorization",
+    "cookie",
+    "secret",
+    "api_key",
+    "api-key",
+    "apikey",
+    "plain_key",
+    "credential",
+)
+LOG_RESERVED_RECORD_ATTRS: frozenset[str] = frozenset(
+    {
+        "args",
+        "asctime",
+        "created",
+        "exc_info",
+        "exc_text",
+        "filename",
+        "funcName",
+        "levelname",
+        "levelno",
+        "lineno",
+        "message",
+        "module",
+        "msecs",
+        "msg",
+        "name",
+        "pathname",
+        "process",
+        "processName",
+        "relativeCreated",
+        "stack_info",
+        "taskName",
+        "thread",
+        "threadName",
+    }
+)
+LOG_TOKEN_PATTERN: re.Pattern[str] = re.compile(r"shrt_[A-Za-z0-9_-]+")
+LOG_BEARER_PATTERN: re.Pattern[str] = re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+
+METRICS_ROUTE_PATH: str = "/metrics"
+HTTP_DURATION_BUCKETS: tuple[float, ...] = (
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1.0,
+    2.5,
+    5.0,
+    10.0,
+)
 
 RATE_LIMIT_LUA_SCRIPT: str = """
 local current = redis.call("INCR", KEYS[1])

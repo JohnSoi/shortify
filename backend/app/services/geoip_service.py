@@ -120,7 +120,7 @@ def lookup_ip_location(ip_address: str) -> GeoLocation | None:
     except AddressNotFoundError:
         return None
     except Exception:
-        logger.debug("Ошибка GeoIP для адреса %s", ip_address, exc_info=True)
+        logger.debug("Ошибка определения местоположения по базе GeoIP", exc_info=True)
 
         return None
 

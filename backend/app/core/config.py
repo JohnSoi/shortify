@@ -28,6 +28,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Shortify"
     environment: str = "development"
+    log_level: str = "INFO"
     base_url: str = "http://localhost:8080"
     cors_origins: str = "http://localhost:5173,http://localhost:8080"
 
