@@ -326,7 +326,7 @@ Shortify/
 ## 5. Безопасность, аутентификация и Rate Limiting
 
 ### 5.1 Детали аутентификации
-- **Пароли:** Argon2id через `pwdlib[argon2]`. Минимальная длина: 8 символов для аккаунта, 4 символа для пароля ссылки.
+- **Пароли:** Argon2id через `pwdlib[argon2]`. Минимальная длина: 15 символов для аккаунта (однофакторная аутентификация, ориентир NIST SP 800-63B-4), 12 символов для пароля ссылки.
 - **JWT Access Token:** HS256 (или RS256), TTL **15 минут**, возвращается в JSON и хранится **в памяти** на фронтенде (не в `localStorage`).
 - **JWT Refresh Token:** TTL **7 дней**, `jti` сохраняется в Redis (`refresh:{user_id}:{jti}`). Передаётся в `httpOnly`, `SameSite=Lax`, `Secure` (в продакшене) cookie с областью `/api/v1/auth`.
   - Обновление токена выполняет ротацию (старый `jti` сразу удаляется из Redis).
@@ -349,6 +349,7 @@ Shortify/
 | Логин / регистрация | `rl:auth:{ip}` | 10 запросов / минуту |
 | Создание ссылки аккаунтом | `rl:user:create:{user_id}` | 60 запросов / минуту |
 | Запросы по API-ключу / MCP | `rl:apikey:{key_id}` | 120 запросов / минуту |
+| Создание API-ключа аккаунтом | `rl:apikey:create:{user_id}` | 10 запросов / минуту |
 | Подбор пароля ссылки | `rl:pwd:{code}:{ip}` | 10 попыток / 10 минут |
 | Переходы по коротким ссылкам | `rl:redir:{ip}` | 300 запросов / минуту |
 
@@ -500,6 +501,8 @@ USER_CREATE_RATE_LIMIT=60
 USER_CREATE_RATE_WINDOW_SECONDS=60
 API_KEY_RATE_LIMIT=120
 API_KEY_RATE_WINDOW_SECONDS=60
+API_KEY_CREATE_RATE_LIMIT=10
+API_KEY_CREATE_RATE_WINDOW_SECONDS=60
 API_KEY_LAST_USED_THROTTLE_SECONDS=60
 PASSWORD_ATTEMPT_LIMIT=10
 PASSWORD_ATTEMPT_WINDOW_SECONDS=600
@@ -868,7 +871,7 @@ VITE_SENTRY_TRACES_SAMPLE_RATE=0
 | `shortify_http_request_duration_seconds` | Histogram | `method`, `route` | Латентность HTTP-запросов (p50/p95/p99) |
 | `shortify_redirects_total` | Counter | `result` (`ok`, `password`, `expired`, `not_found`) | Результаты переходов по коротким ссылкам |
 | `shortify_links_created_total` | Counter | `created_via` (`guest`, `web`, `api_key`, `mcp`) | Созданные ссылки по источнику |
-| `shortify_rate_limit_exceeded_total` | Counter | `scope` (`guest_create`, `auth`, `password_attempt`, `redirect`, `api_key`, `other`) | Отказы `429` по сценариям лимитов |
+| `shortify_rate_limit_exceeded_total` | Counter | `scope` (`guest_create`, `auth`, `user_create`, `api_key_create`, `password_attempt`, `redirect`, `api_key`, `other`) | Отказы `429` по сценариям лимитов |
 | `shortify_mcp_tool_calls_total` | Counter | `tool`, `status` (`ok`, `error`) | Вызовы MCP-инструментов |
 | `shortify_mcp_tool_call_duration_seconds` | Histogram | `tool` | Длительность выполнения MCP-инструментов |
 | `shortify_cache_requests_total` | Counter | `cache` (`redirect`, `qr`), `result` (`hit`, `miss`) | Эффективность кэша редиректов/QR |

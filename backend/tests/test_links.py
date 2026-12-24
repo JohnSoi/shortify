@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi import status
 from httpx import AsyncClient, Response
 from sqlalchemy import select
@@ -446,3 +447,67 @@ async def test_delete_link_removes_record_and_invalidates_cache(api_client: Asyn
         stored: Link | None = await session.scalar(select(Link).where(Link.short_code == "delete-me"))
 
     assert stored is None
+
+
+async def test_jwt_create_link_rate_limit_is_per_user(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    JWT-пользователь ограничен USER_CREATE_RATE_LIMIT на создание ссылок.
+    """
+    monkeypatch.setattr(settings, "user_create_rate_limit", 1)
+    monkeypatch.setattr(settings, "user_create_rate_window_seconds", 60)
+    token: str = (await _register_user(api_client))[0]
+    headers: dict[str, str] = _auth_headers(token)
+
+    first_response: Response = await api_client.post(
+        "/api/v1/links",
+        headers=headers,
+        json={"original_url": "https://example.com/limit-one", "custom_alias": f"limit-{uuid4().hex[:8]}"},
+    )
+    second_response: Response = await api_client.post(
+        "/api/v1/links",
+        headers=headers,
+        json={"original_url": "https://example.com/limit-two", "custom_alias": f"limit-{uuid4().hex[:8]}"},
+    )
+
+    assert first_response.status_code == status.HTTP_201_CREATED
+    assert first_response.headers["X-RateLimit-Limit"] == "1"
+    assert first_response.headers["X-RateLimit-Remaining"] == "0"
+    assert second_response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+    assert second_response.headers["X-RateLimit-Limit"] == "1"
+    assert second_response.headers["X-RateLimit-Remaining"] == "0"
+    assert int(second_response.headers["Retry-After"]) >= 1
+    assert second_response.json()["error"]["code"] == "rate_limit_exceeded"
+
+
+async def test_link_password_minimum_length(api_client: AsyncClient) -> None:
+    """
+    Пароль ссылки короче 12 символов отклоняется, а ровно 12 символов принимается.
+    """
+    token: str = (await _register_user(api_client))[0]
+    headers: dict[str, str] = _auth_headers(token)
+
+    short_response: Response = await api_client.post(
+        "/api/v1/links",
+        headers=headers,
+        json={
+            "original_url": "https://example.com/short-password",
+            "password": "short-pass1",
+        },
+    )
+    valid_response: Response = await api_client.post(
+        "/api/v1/links",
+        headers=headers,
+        json={
+            "original_url": "https://example.com/valid-password",
+            "custom_alias": f"valid-{uuid4().hex[:8]}",
+            "password": "valid-pass12",
+        },
+    )
+
+    assert short_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert short_response.json()["error"]["code"] == "validation_error"
+    assert valid_response.status_code == status.HTTP_201_CREATED
+    assert valid_response.json()["has_password"] is True

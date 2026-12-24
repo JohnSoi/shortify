@@ -106,7 +106,7 @@
     "email": "Email",
     "emailPlaceholder": "you{'@'}example.com",
     "password": "Пароль",
-    "passwordPlaceholder": "Минимум 8 символов",
+    "passwordPlaceholder": "Минимум 15 символов",
     "confirmPassword": "Повторите пароль",
     "confirmPasswordPlaceholder": "Введите пароль ещё раз",
     "loginSubmit": "Войти",
@@ -126,7 +126,7 @@
       "emailRequired": "Введите email",
       "emailInvalid": "Введите корректный email",
       "passwordRequired": "Введите пароль",
-      "passwordTooShort": "Пароль должен содержать не менее 8 символов",
+      "passwordTooShort": "Пароль должен содержать не менее 15 символов",
       "confirmRequired": "Повторите пароль",
       "passwordMismatch": "Пароли не совпадают"
     }
@@ -214,7 +214,7 @@
       "urlRequired": "Введите исходный URL",
       "urlInvalid": "Некорректный URL. Используйте ссылку с http:// или https://.",
       "aliasInvalid": "Алиас должен содержать от 3 до 32 символов: латиница, цифры, дефис или подчёркивание.",
-      "passwordTooShort": "Пароль ссылки должен содержать не менее 4 символов.",
+      "passwordTooShort": "Пароль ссылки должен содержать не менее 12 символов.",
       "passwordTooLong": "Пароль ссылки не может быть длиннее 128 символов.",
       "titleTooLong": "Заголовок не может быть длиннее 255 символов."
     },
@@ -231,7 +231,7 @@
       "expiresLabel": "Срок действия",
       "expiresHint": "Оставьте пустым для бессрочной ссылки.",
       "passwordLabel": "Пароль ссылки",
-      "passwordPlaceholder": "Минимум 4 символа",
+      "passwordPlaceholder": "Минимум 12 символов",
       "passwordHint": "Посетитель должен будет ввести пароль перед переходом.",
       "createSubmit": "Создать ссылку",
       "creating": "Создаём…",

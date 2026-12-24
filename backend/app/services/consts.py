@@ -2,6 +2,8 @@
 Константы пакета сервисов Shortify.
 """
 
+from datetime import date
+
 BASE62_ALPHABET: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 MAX_CODE_GENERATION_ATTEMPTS: int = 10
 LINK_CACHE_KEY_PREFIX: str = "link:"
@@ -18,6 +20,8 @@ QR_BORDER_MODULES: int = 4
 
 ANALYTICS_TOP_LIMIT: int = 10
 ANALYTICS_DEFAULT_RANGE_DAYS: int = 7
+ANALYTICS_MAX_RANGE_DAYS: int = 366
+ANALYTICS_MIN_DATE: date = date(1970, 1, 1)
 UNKNOWN_GROUP_NAME: str = "Unknown"
 DIRECT_REFERER_NAME: str = "Direct"
 

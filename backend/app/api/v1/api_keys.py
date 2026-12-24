@@ -7,7 +7,7 @@ import uuid
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import authorize_api_key_creation, get_current_user
 from app.core import get_db
 from app.models import ApiKey, User
 from app.schemas import ApiKeyCreateRequest, ApiKeyCreateResponse, ApiKeyResponse
@@ -63,7 +63,7 @@ async def list_my_api_keys(
 )
 async def create_my_api_key(
     payload: ApiKeyCreateRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(authorize_api_key_creation),
     session: AsyncSession = Depends(get_db),
 ) -> ApiKeyCreateResponse:
     """
@@ -80,11 +80,14 @@ async def create_my_api_key(
 
     Raises:
         UnauthorizedError: Если JWT отсутствует или недействителен.
+        RateLimitExceededError: Если превышен лимит
+            ``API_KEY_CREATE_RATE_LIMIT``.
         RequestValidationError: Если имя или scopes некорректны (``422``).
 
     Notes:
         В БД сохраняется только SHA-256 хэш ключа; ``plain_key`` больше
-        никогда не возвращается. Доступно только по JWT.
+        никогда не возвращается. Доступно только по JWT; создание ключей
+        ограничено лимитом ``rl:apikey:create:{user_id}``.
 
     Examples:
         >>> response = await create_my_api_key(

@@ -10,11 +10,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import (
+    RATE_LIMIT_API_KEY_CREATE_KEY_PREFIX,
     RATE_LIMIT_API_KEY_PREFIX,
     RATE_LIMIT_AUTH_KEY_PREFIX,
     RATE_LIMIT_GUEST_CREATE_KEY_PREFIX,
     RATE_LIMIT_PASSWORD_KEY_PREFIX,
     RATE_LIMIT_REDIRECT_KEY_PREFIX,
+    RATE_LIMIT_USER_CREATE_KEY_PREFIX,
     ApiKeyScope,
     ForbiddenError,
     RateLimitResult,
@@ -250,6 +252,100 @@ def require_auth(scope: ApiKeyScope) -> Callable[..., Awaitable[User]]:
         return user
 
     return dependency
+
+
+async def authorize_link_creation(
+    request: Request,
+    response: Response,
+    redis: Any = Depends(get_redis),
+    current_user: User = Depends(require_auth("links:write")),
+) -> User:
+    """
+    Авторизует создание ссылки и применяет лимит к JWT-пользователю.
+
+    Args:
+        request: Входящий HTTP-запрос.
+        response: Объект ответа для заголовков ``X-RateLimit-*``.
+        redis: Асинхронный клиент Redis.
+        current_user: Владелец ссылки из JWT или API-ключа.
+
+    Returns:
+        User: Авторизованный владелец создаваемой ссылки.
+
+    Raises:
+        UnauthorizedError: Если учётные данные отсутствуют или недействительны.
+        ForbiddenError: Если у API-ключа нет scope ``links:write``.
+        RateLimitExceededError: Если JWT-пользователь превысил лимит
+            ``USER_CREATE_RATE_LIMIT`` за окно
+            ``USER_CREATE_RATE_WINDOW_SECONDS``.
+
+    Notes:
+        Лимит считается по ключу ``rl:user:create:{user_id}`` только для JWT.
+        API-ключи ограничиваются отдельным лимитом по ключу в
+        ``authorize_api_key_request``.
+
+    Examples:
+        >>> from fastapi import Depends
+        >>> async def handler(user: User = Depends(authorize_link_creation)) -> str:
+        ...     return str(user.id)
+    """
+
+    if getattr(request.state, "auth_method", None) == "jwt":
+        await enforce_rate_limit(
+            redis,
+            key=f"{RATE_LIMIT_USER_CREATE_KEY_PREFIX}{current_user.id}",
+            limit=settings.user_create_rate_limit,
+            window_seconds=settings.user_create_rate_window_seconds,
+            response=response,
+            request=request,
+        )
+
+    return current_user
+
+
+async def authorize_api_key_creation(
+    request: Request,
+    response: Response,
+    redis: Any = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """
+    Авторизует создание API-ключа по JWT и применяет пользовательский лимит.
+
+    Args:
+        request: Входящий HTTP-запрос.
+        response: Объект ответа для заголовков ``X-RateLimit-*``.
+        redis: Асинхронный клиент Redis.
+        current_user: Пользователь, определённый по access JWT.
+
+    Returns:
+        User: Пользователь, создающий API-ключ.
+
+    Raises:
+        UnauthorizedError: Если JWT отсутствует или недействителен.
+        RateLimitExceededError: Если превышен лимит
+            ``API_KEY_CREATE_RATE_LIMIT`` за окно
+            ``API_KEY_CREATE_RATE_WINDOW_SECONDS``.
+
+    Notes:
+        Использует ключ Redis ``rl:apikey:create:{user_id}``. API-ключи не
+        могут создавать новые ключи, поэтому зависимость принимает только JWT.
+
+    Examples:
+        >>> from fastapi import Depends
+        >>> async def handler(user: User = Depends(authorize_api_key_creation)) -> str:
+        ...     return str(user.id)
+    """
+    await enforce_rate_limit(
+        redis,
+        key=f"{RATE_LIMIT_API_KEY_CREATE_KEY_PREFIX}{current_user.id}",
+        limit=settings.api_key_create_rate_limit,
+        window_seconds=settings.api_key_create_rate_window_seconds,
+        response=response,
+        request=request,
+    )
+
+    return current_user
 
 
 async def auth_rate_limit(

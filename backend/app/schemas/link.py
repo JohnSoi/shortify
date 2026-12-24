@@ -60,7 +60,7 @@ class CreateLinkRequest(BaseModel):
         custom_alias: Необязательный пользовательский алиас.
         title: Необязательная заметка или заголовок ссылки.
         expires_at: Необязательный срок действия (UTC).
-        password: Необязательный пароль ссылки (от 4 до 128 символов).
+        password: Необязательный пароль ссылки (от 12 до 128 символов).
     """
 
     original_url: str = Field(min_length=1, max_length=MAX_URL_LENGTH)

@@ -140,6 +140,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `AUTH_RATE_LIMIT` / `AUTH_RATE_WINDOW_SECONDS` | `10` / `60` | Регистрация, вход и обновление токена на IP |
 | `USER_CREATE_RATE_LIMIT` / `USER_CREATE_RATE_WINDOW_SECONDS` | `60` / `60` | Создание ссылок аккаунтом |
 | `API_KEY_RATE_LIMIT` / `API_KEY_RATE_WINDOW_SECONDS` | `120` / `60` | Запросы по API-ключу и MCP |
+| `API_KEY_CREATE_RATE_LIMIT` / `API_KEY_CREATE_RATE_WINDOW_SECONDS` | `10` / `60` | Создание API-ключей по JWT |
 | `API_KEY_LAST_USED_THROTTLE_SECONDS` | `60` | Троттлинг обновления `last_used_at` ключа |
 | `PASSWORD_ATTEMPT_LIMIT` / `PASSWORD_ATTEMPT_WINDOW_SECONDS` | `10` / `600` | Подбор пароля ссылки |
 | `REDIRECT_RATE_LIMIT` / `REDIRECT_RATE_WINDOW_SECONDS` | `300` / `60` | Переходы по коротким ссылкам |

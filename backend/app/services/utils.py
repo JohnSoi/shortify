@@ -20,6 +20,8 @@ from app.schemas import CityCount, CountryCount, NamedCount, TimeseriesPoint
 
 from .consts import (
     ANALYTICS_DEFAULT_RANGE_DAYS,
+    ANALYTICS_MAX_RANGE_DAYS,
+    ANALYTICS_MIN_DATE,
     ANALYTICS_TOP_LIMIT,
     BASE62_ALPHABET,
     DEVICE_BOT,
@@ -361,14 +363,17 @@ def resolve_analytics_period(
         AnalyticsPeriod: Даты периода, имя таймзоны и границы в UTC.
 
     Raises:
-        InvalidQueryError: Если часовой пояс неизвестен или дата начала
-            позже даты окончания.
+        InvalidQueryError: Если часовой пояс неизвестен, дата начала позже
+            даты окончания, дата окончания в будущем, дата начала раньше
+            ``ANALYTICS_MIN_DATE`` или диапазон длиннее
+            ``ANALYTICS_MAX_RANGE_DAYS`` дней.
 
     Notes:
         Если даты не переданы, период по умолчанию — последние
         ``ANALYTICS_DEFAULT_RANGE_DAYS`` дней (включая сегодняшний день в
         часовом поясе ``tz_name``). Конец периода в UTC эксклюзивный (начало
-        следующего дня).
+        следующего дня). Максимальный диапазон — 366 дней, даты в будущем и
+        раньше 1970-01-01 отклоняются с ``InvalidQueryError`` (``422``).
 
     Examples:
         >>> from datetime import date
@@ -390,6 +395,17 @@ def resolve_analytics_period(
 
     if start_date > end_date:
         raise InvalidQueryError("Дата начала не может быть позже даты окончания")
+
+    if end_date > today:
+        raise InvalidQueryError("Дата окончания не может быть в будущем")
+
+    if start_date < ANALYTICS_MIN_DATE:
+        raise InvalidQueryError(f"Дата начала не может быть раньше {ANALYTICS_MIN_DATE.isoformat()}")
+
+    period_days: int = (end_date - start_date).days + 1
+
+    if period_days > ANALYTICS_MAX_RANGE_DAYS:
+        raise InvalidQueryError(f"Диапазон аналитики не может превышать {ANALYTICS_MAX_RANGE_DAYS} дней")
 
     start_utc: datetime = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(UTC)
     end_utc: datetime = datetime.combine(

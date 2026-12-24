@@ -80,7 +80,7 @@ async def test_audit_events_for_account_links_and_api_keys(api_client: AsyncClie
         created_link: Response = await api_client.post(
             "/api/v1/links",
             headers=auth,
-            json={"original_url": secret_url, "custom_alias": alias, "password": "link-secret"},
+            json={"original_url": secret_url, "custom_alias": alias, "password": "link-secret-123"},
         )
         assert created_link.status_code == 201
         link_id: str = str(created_link.json()["id"])
