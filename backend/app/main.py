@@ -15,9 +15,12 @@ from app.core import (
     RequestContextMiddleware,
     close_redis,
     configure_logging,
+    configure_sentry,
+    configure_tracing,
     dispose_database,
     register_exception_handlers,
     settings,
+    shutdown_tracing,
 )
 from app.mcp import mcp_http_app, mcp_server
 from app.services import close_geoip_reader
@@ -50,6 +53,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             close_geoip_reader()
             await close_redis()
             await dispose_database()
+            shutdown_tracing()
 
 
 def create_app() -> FastAPI:
@@ -71,6 +75,7 @@ def create_app() -> FastAPI:
         'Shortify'
     """
     configure_logging()
+    configure_sentry()
     app: FastAPI = FastAPI(
         title=settings.app_name,
         version="0.1.0",
@@ -96,6 +101,7 @@ def create_app() -> FastAPI:
     app.router.routes.append(mcp_route)
     app.include_router(redirect_router)
     register_exception_handlers(app)
+    configure_tracing(app)
 
     return app
 

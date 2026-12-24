@@ -4,6 +4,7 @@
 
 import secrets
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -13,8 +14,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from user_agents import parse
 
-from app.core import InvalidQueryError, settings
-from app.models import ClickEvent
+from app.core import InvalidQueryError, InvalidURLError, hash_password, settings, validate_url
+from app.models import ClickEvent, Link
 from app.schemas import CityCount, CountryCount, NamedCount, TimeseriesPoint
 
 from .consts import (
@@ -291,6 +292,56 @@ def parse_user_agent(user_agent: str) -> UserAgentInfo:
     )
 
     return info
+
+
+def apply_link_changes(link: Link, changes: Mapping[str, Any]) -> None:
+    """
+    Применяет изменения полей ссылки к ORM-модели без коммита.
+
+    Args:
+        link: Обновляемая ORM-модель ссылки.
+        changes: Словарь изменяемых полей (``original_url``, ``title``,
+            ``is_active``, ``expires_at``, ``password``).
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Raises:
+        InvalidURLError: Если новый ``original_url`` пустой или некорректен.
+
+    Notes:
+        Вынесена из ``update_link`` для снижения цикломатической сложности.
+        ``password=None`` снимает пароль, строка пароля хэшируется Argon2id.
+        Отсутствие ключа в ``changes`` означает «не менять поле».
+
+    Examples:
+        >>> apply_link_changes(link, {"title": "Новый заголовок"})
+    """
+
+    if "original_url" in changes:
+        raw_url: Any = changes["original_url"]
+
+        if raw_url is None:
+            raise InvalidURLError("URL не может быть пустым")
+
+        link.original_url = validate_url(str(raw_url))
+
+    if "title" in changes:
+        raw_title: Any = changes["title"]
+        link.title = None if raw_title is None else str(raw_title)
+
+    if "is_active" in changes:
+        raw_active: Any = changes["is_active"]
+
+        if raw_active is not None:
+            link.is_active = bool(raw_active)
+
+    if "expires_at" in changes:
+        link.expires_at = changes["expires_at"]
+
+    if "password" in changes:
+        raw_password: Any = changes["password"]
+        link.password_hash = None if raw_password is None else hash_password(str(raw_password))
 
 
 def resolve_analytics_period(

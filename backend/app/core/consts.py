@@ -171,6 +171,30 @@ GEOIP_FALLBACK_MISSING_DB: str = "missing_db"
 GEOIP_FALLBACK_OPEN_ERROR: str = "open_error"
 GEOIP_FALLBACK_LOOKUP_ERROR: str = "lookup_error"
 
+AUDIT_LOGGER_NAME: str = "shortify.audit"
+AUDIT_ACTOR_USER: str = "user"
+AUDIT_ACTOR_ANONYMOUS: str = "anonymous"
+AUDIT_ACTOR_MCP: str = "mcp"
+AUDIT_RESULT_SUCCESS: str = "success"
+AUDIT_RESULT_FAILURE: str = "failure"
+AUDIT_ENTITY_USER: str = "user"
+AUDIT_ENTITY_LINK: str = "link"
+AUDIT_ENTITY_API_KEY: str = "api_key"
+AUDIT_ENTITY_MCP_TOOL: str = "mcp_tool"
+AUDIT_EVENT_AUTH_REGISTER: str = "auth.register"
+AUDIT_EVENT_AUTH_LOGIN: str = "auth.login"
+AUDIT_EVENT_AUTH_LOGOUT: str = "auth.logout"
+AUDIT_EVENT_LINK_CREATE: str = "link.create"
+AUDIT_EVENT_LINK_UPDATE: str = "link.update"
+AUDIT_EVENT_LINK_DELETE: str = "link.delete"
+AUDIT_EVENT_API_KEY_CREATE: str = "api_key.create"
+AUDIT_EVENT_API_KEY_REVOKE: str = "api_key.revoke"
+AUDIT_EVENT_MCP_TOOL_CALL: str = "mcp.tool_call"
+
+OTEL_EXCLUDED_URLS: str = "/health,/metrics"
+SENTRY_SCRUBBED_REQUEST_FIELDS: tuple[str, ...] = ("data", "cookies")
+SENTRY_SCRUBBED_HEADERS: tuple[str, ...] = ("authorization", "cookie", "set-cookie", "x-api-key")
+
 RATE_LIMIT_LUA_SCRIPT: str = """
 local current = redis.call("INCR", KEYS[1])
 local ttl = redis.call("TTL", KEYS[1])

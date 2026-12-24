@@ -15,6 +15,7 @@ volumes:
   prometheus_data:
   alertmanager_data:
   loki_data:
+  tempo_data:
   grafana_data:
   promtail_positions:
 
@@ -63,6 +64,20 @@ services:
     volumes:
       - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
       - loki_data:/loki
+    networks:
+      - shortify
+    security_opt:
+      - no-new-privileges:true
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    restart: always
+    logging: *default-logging
+    command:
+      - -config.file=/etc/tempo/tempo.yml
+    volumes:
+      - ./monitoring/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo_data:/var/tempo
     networks:
       - shortify
     security_opt:
@@ -152,6 +167,7 @@ services:
     depends_on:
       - prometheus
       - loki
+      - tempo
     networks:
       - shortify
     security_opt:

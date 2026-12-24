@@ -32,6 +32,15 @@ class Settings(BaseSettings):
     base_url: str = "http://localhost:8080"
     cors_origins: str = "http://localhost:5173,http://localhost:8080"
 
+    sentry_dsn: str = ""
+    sentry_release: str = "shortify-backend@0.1.0"
+    sentry_traces_sample_rate: float = 0.0
+
+    otel_enabled: bool = False
+    otel_service_name: str = "shortify-backend"
+    otel_exporter_otlp_endpoint: str = "http://tempo:4318/v1/traces"
+    otel_traces_sample_ratio: float = 1.0
+
     jwt_secret_key: str = "change-me-super-secret-jwt-key-min-32-chars-long"
     jwt_algorithm: str = "HS256"
     api_key_prefix: str = "shrt_"

@@ -21,6 +21,7 @@ from .consts import (
 )
 from .logging import bind_request_id, reset_request_id
 from .metrics import record_http_request
+from .sentry import capture_exception
 from .utils import handle_unhandled_exception
 
 logger: logging.Logger = logging.getLogger(ACCESS_LOGGER_NAME)
@@ -188,6 +189,7 @@ class RequestContextMiddleware:
             if response_started:
                 raise
 
+            capture_exception(exc)
             error_response = await handle_unhandled_exception(Request(scope), exc)
             await error_response(scope, receive, send_with_context)
         finally:

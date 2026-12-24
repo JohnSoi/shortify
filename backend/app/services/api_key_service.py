@@ -11,11 +11,17 @@ from sqlalchemy.engine import ScalarResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import (
+    AUDIT_ACTOR_USER,
+    AUDIT_ENTITY_API_KEY,
+    AUDIT_EVENT_API_KEY_CREATE,
+    AUDIT_EVENT_API_KEY_REVOKE,
+    AUDIT_RESULT_SUCCESS,
     NotFoundError,
     UnauthorizedError,
     extract_api_key_prefix,
     generate_api_key,
     hash_api_key,
+    log_audit_event,
     settings,
 )
 from app.models import ApiKey, User
@@ -69,6 +75,18 @@ async def create_api_key(
     session.add(api_key)
     await session.commit()
     await session.refresh(api_key)
+    log_audit_event(
+        AUDIT_EVENT_API_KEY_CREATE,
+        actor_type=AUDIT_ACTOR_USER,
+        actor_id=owner_id,
+        entity_type=AUDIT_ENTITY_API_KEY,
+        entity_id=api_key.id,
+        result=AUDIT_RESULT_SUCCESS,
+        details={
+            "scopes": list(api_key.scopes),
+            "has_expiration": api_key.expires_at is not None,
+        },
+    )
 
     return api_key, plain_key
 
@@ -177,8 +195,18 @@ async def revoke_api_key(
         key_id=key_id,
         owner_id=owner_id,
     )
+    was_revoked: bool = api_key.is_revoked
     api_key.is_revoked = True
     await session.commit()
+    log_audit_event(
+        AUDIT_EVENT_API_KEY_REVOKE,
+        actor_type=AUDIT_ACTOR_USER,
+        actor_id=owner_id,
+        entity_type=AUDIT_ENTITY_API_KEY,
+        entity_id=key_id,
+        result=AUDIT_RESULT_SUCCESS,
+        details={"already_revoked": was_revoked},
+    )
 
 
 async def authenticate_api_key(session: AsyncSession, plain_key: str) -> ApiKey:

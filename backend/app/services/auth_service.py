@@ -10,6 +10,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import (
+    AUDIT_ACTOR_ANONYMOUS,
+    AUDIT_ACTOR_USER,
+    AUDIT_ENTITY_USER,
+    AUDIT_EVENT_AUTH_LOGIN,
+    AUDIT_EVENT_AUTH_LOGOUT,
+    AUDIT_EVENT_AUTH_REGISTER,
+    AUDIT_RESULT_FAILURE,
+    AUDIT_RESULT_SUCCESS,
     REFRESH_TOKEN_KEY_PREFIX,
     SECONDS_PER_DAY,
     ConflictError,
@@ -19,6 +27,7 @@ from app.core import (
     create_refresh_token,
     decode_token,
     hash_password,
+    log_audit_event,
     settings,
     verify_password,
 )
@@ -83,6 +92,14 @@ async def register_user(session: AsyncSession, *, email: str, password: str) -> 
         raise ConflictError("Пользователь с таким email уже существует") from exc
 
     await session.refresh(user)
+    log_audit_event(
+        AUDIT_EVENT_AUTH_REGISTER,
+        actor_type=AUDIT_ACTOR_USER,
+        actor_id=user.id,
+        entity_type=AUDIT_ENTITY_USER,
+        entity_id=user.id,
+        result=AUDIT_RESULT_SUCCESS,
+    )
 
     return user
 
@@ -116,10 +133,35 @@ async def authenticate_user(session: AsyncSession, *, email: str, password: str)
     user: User | None = await session.scalar(select(User).where(User.email == normalized_email))
 
     if user is None or not verify_password(password, user.password_hash):
+        log_audit_event(
+            AUDIT_EVENT_AUTH_LOGIN,
+            actor_type=AUDIT_ACTOR_ANONYMOUS,
+            entity_type=AUDIT_ENTITY_USER,
+            result=AUDIT_RESULT_FAILURE,
+            details={"reason": "invalid_credentials"},
+        )
         raise UnauthorizedError("Неверный email или пароль")
 
     if not user.is_active:
+        log_audit_event(
+            AUDIT_EVENT_AUTH_LOGIN,
+            actor_type=AUDIT_ACTOR_USER,
+            actor_id=user.id,
+            entity_type=AUDIT_ENTITY_USER,
+            entity_id=user.id,
+            result=AUDIT_RESULT_FAILURE,
+            details={"reason": "inactive_account"},
+        )
         raise UnauthorizedError("Аккаунт деактивирован")
+
+    log_audit_event(
+        AUDIT_EVENT_AUTH_LOGIN,
+        actor_type=AUDIT_ACTOR_USER,
+        actor_id=user.id,
+        entity_type=AUDIT_ENTITY_USER,
+        entity_id=user.id,
+        result=AUDIT_RESULT_SUCCESS,
+    )
 
     return user
 
@@ -229,6 +271,14 @@ async def revoke_refresh_token(redis: Any, refresh_token: str) -> None:
         return
 
     await redis.delete(_refresh_key(payload.user_id, payload.jti))
+    log_audit_event(
+        AUDIT_EVENT_AUTH_LOGOUT,
+        actor_type=AUDIT_ACTOR_USER,
+        actor_id=payload.user_id,
+        entity_type=AUDIT_ENTITY_USER,
+        entity_id=payload.user_id,
+        result=AUDIT_RESULT_SUCCESS,
+    )
 
 
 async def get_user_by_id(session: AsyncSession, user_id: uuid.UUID) -> User | None:

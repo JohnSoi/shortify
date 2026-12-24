@@ -84,7 +84,7 @@
 - **QR-коды:** `segno` (лёгкая генерация SVG/PNG без тяжёлых C-зависимостей)
 - **Аналитика:** `user-agents` (парсинг UA), `geoip2` (опциональное чтение локального GeoLite2 `.mmdb`)
 - **MCP:** официальный Python SDK `mcp` (`MCPServer` в `mcp` 2.x, ранее `FastMCP`; Streamable HTTP / SSE)
-- **Наблюдаемость:** стандартный `logging` с JSON-форматтером и контекстом `request_id`, `prometheus-client` (метрики `/metrics`); перспективный стек Prometheus + Grafana + Loki описан в §11
+- **Наблюдаемость:** JSON-логи (`logging` + `JsonLogFormatter`), `prometheus-client` (`/metrics`), `sentry-sdk` (опционально), OpenTelemetry SDK + OTLP HTTP exporter и инструментирование FastAPI/SQLAlchemy/Redis/HTTPX; стек Prometheus + Grafana + Loki + Tempo + Alertmanager описан в §11
 - **Тесты и качество кода:** `pytest`, `pytest-asyncio`, `httpx`, `ruff`, `mypy`
 
 ### 2.3 Фронтенд-стек
@@ -124,6 +124,7 @@ Shortify/
 │   ├── prometheus/             # prometheus.yml и alerts.yml
 │   ├── alertmanager/           # Маршрутизация и webhook-шаблон
 │   ├── loki/                   # Конфигурация хранилища логов
+│   ├── tempo/                  # Конфигурация OTLP-хранилища трейсов
 │   ├── promtail/               # Сбор Docker-логов
 │   ├── blackbox/               # HTTPS/TLS-пробы
 │   └── grafana/                # Provisioning и JSON-дашборды
@@ -138,15 +139,18 @@ Shortify/
 │   │   ├── __init__.py
 │   │   ├── main.py             # Фабрика FastAPI, lifespan, роутеры, монтирование MCP
 │   │   ├── core/
+│   │   │   ├── audit.py        # Структурированный аудит-лог shortify.audit
 │   │   │   ├── config.py       # Настройки через Pydantic Settings
 │   │   │   ├── database.py     # Async SQLAlchemy engine и dependency сессии
 │   │   │   ├── redis.py        # Async Redis клиент и жизненный цикл
 │   │   │   ├── security.py     # Argon2id, JWT, генерация/хэширование API-ключей
 │   │   │   ├── rate_limit.py   # Redis rate limiter и зависимости FastAPI
 │   │   │   ├── exceptions.py   # Доменные исключения и обработчики HTTP
-│   │   │   ├── logging.py      # JSON-логи, request_id, редакция секретов
+│   │   │   ├── logging.py      # JSON-логи, request_id, trace_id, редакция секретов
 │   │   │   ├── metrics.py      # Prometheus-метрики и их обновление
 │   │   │   ├── middleware.py   # RequestContextMiddleware: X-Request-ID, access-лог
+│   │   │   ├── sentry.py       # Опциональная интеграция Sentry/GlitchTip
+│   │   │   ├── tracing.py      # Опциональный OpenTelemetry OTLP-трейсинг
 │   │   │   └── reserved.py     # Чёрный список алиасов и валидаторы URL
 │   │   ├── models/
 │   │   │   ├── __init__.py
@@ -200,6 +204,7 @@ Shortify/
 │       ├── test_qr.py
 │       ├── test_rate_limit.py
 │       ├── test_observability.py
+│       ├── test_audit.py
 │       └── test_mcp.py
 └── frontend/
     ├── Dockerfile
@@ -505,8 +510,28 @@ QR_CACHE_TTL_SECONDS=3600
 # GeoIP (опциональный путь к локальной базе MaxMind)
 GEOIP_DB_PATH=/data/GeoLite2-City.mmdb
 
+# Sentry / GlitchTip (пусто — отключено)
+SENTRY_DSN=
+SENTRY_RELEASE=shortify-backend@0.1.0
+SENTRY_TRACES_SAMPLE_RATE=0
+
+# OpenTelemetry / Tempo
+OTEL_ENABLED=false
+OTEL_SERVICE_NAME=shortify-backend
+OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318/v1/traces
+OTEL_TRACES_SAMPLE_RATIO=1.0
+
+# Мониторинг (docker-compose.monitoring.yml)
+GRAFANA_ADMIN_USER=admin
+GRAFANA_ADMIN_PASSWORD=change-me-strong-password
+GRAFANA_PORT=3000
+ALERT_WEBHOOK_URL=
+
 # Фронтенд (при сборке)
 VITE_API_BASE_URL=
+VITE_SENTRY_DSN=
+VITE_SENTRY_ENVIRONMENT=development
+VITE_SENTRY_TRACES_SAMPLE_RATE=0
 ```
 
 ---
@@ -814,9 +839,10 @@ VITE_API_BASE_URL=
 
 - Формат — JSON-строки в `stderr` (структурированные логи):
   ```json
-  {"timestamp":"2026-12-24T12:00:00+00:00","level":"INFO","service":"shortify-backend","logger":"shortify.access","message":"HTTP-запрос обработан","request_id":"4f8c...","event":"http_request","method":"GET","path":"/api/v1/links","route":"/api/v1/links","status_code":200,"duration_ms":12.34,"auth_method":"jwt","created_via":"web"}
+  {"timestamp":"2026-12-24T12:00:00+00:00","level":"INFO","service":"shortify-backend","logger":"shortify.access","message":"HTTP-запрос обработан","request_id":"4f8c...","event":"http_request","method":"GET","path":"/api/v1/links","route":"/api/v1/links","status_code":200,"duration_ms":12.34,"auth_method":"jwt","created_via":"web","trace_id":"8f0c...","span_id":"5b2e..."}
   ```
-- Обязательные поля: `timestamp`, `level`, `service`, `logger`, `message`; при наличии — `request_id`, `exception` (traceback), `extra`-поля.
+- Обязательные поля: `timestamp`, `level`, `service`, `logger`, `message`; при наличии — `request_id`, `trace_id`/`span_id` (активный OpenTelemetry-спан), `exception` (traceback), `extra`-поля.
+- Аудит-события пишутся отдельным логгером `shortify.audit` (`audit: true`) и также получают `request_id`, `trace_id`, `span_id` (см. §11.7).
 - Редакция: ключи с `password`, `token`, `authorization`, `cookie`, `secret`, `api_key`/`api-key`/`apikey`, `plain_key`, `credential` → `[REDACTED]`; в текстовых значениях маскируются `shrt_...` и `Bearer ...`.
 - Access-лог `shortify.access` пишется на каждый HTTP-запрос; уровень `ERROR` для `5xx`, `INFO` для остальных. `uvicorn.access` отключается, чтобы не дублировать записи.
 - Уровень логирования задаётся `LOG_LEVEL` (по умолчанию `INFO`).
@@ -890,7 +916,25 @@ VITE_API_BASE_URL=
 - [x] Дашборды Grafana (`shortify-overview`, `shortify-infrastructure`) и 14 правил алертов; проверено реальное срабатывание `ShortifyBackendDown` с доставкой в Alertmanager.
 - [x] Сервисы мониторинга не публикуются наружу (Grafana только на `127.0.0.1`); запуск и доступ описаны в README; webhook Alertmanager настраивается через `ALERT_WEBHOOK_URL`.
 
-**Этап 13 — трейсинг, ошибки, аудит (опционально):**
-- [ ] Sentry/GlitchTip для backend и frontend с тегом `request_id`.
-- [ ] OpenTelemetry-трейсинг с экспортом в Tempo/Jaeger и `trace_id` в логах.
-- [ ] Аудит-лог значимых действий без секретов и сырых IP.
+**Этап 13 — трейсинг, ошибки, аудит (внедрено, опциональные интеграции):**
+- [x] Sentry/GlitchTip для backend (`SENTRY_DSN`, чистка тел/заголовков, тег `request_id`) и frontend (`VITE_SENTRY_DSN`, `dataCollection` без PII, build-args Dockerfile).
+- [x] OpenTelemetry-трейсинг FastAPI/SQLAlchemy/Redis/HTTPX с OTLP HTTP-экспортом в Tempo (`OTEL_ENABLED`, `trace_id`/`span_id` в JSON-логах, datasource Tempo в Grafana, retention 7 дней).
+- [x] Аудит-лог `shortify.audit` для регистрации/входа/выхода, CRUD ссылок, создания/отзыва API-ключей и вызовов MCP-инструментов без секретов, email, сырых IP и URL.
+- [x] Retention и политика хранения описаны в README / `monitoring/README.md` (логи 7д, трейсы 7д, метрики 15д, аудит — в Loki 7д).
+
+### 11.7 Аудит-лог
+
+Аудит пишется структурированным JSON-логгером `shortify.audit` (поток JSON-логов → Loki) и не содержит секретов, паролей, токенов, `plain_key`, email, сырых IP и полных URL.
+
+| Поле | Описание |
+|---|---|
+| `audit` | Всегда `true` (признак аудит-события) |
+| `event` | `auth.register`, `auth.login`, `auth.logout`, `link.create`, `link.update`, `link.delete`, `api_key.create`, `api_key.revoke`, `mcp.tool_call` |
+| `actor_type` | `user`, `mcp` или `anonymous` |
+| `actor_id` | UUID пользователя/владельца (если известен) |
+| `entity_type` / `entity_id` | Тип (`user`, `link`, `api_key`, `mcp_tool`) и UUID объекта (если применимо) |
+| `result` | `success` или `failure` |
+| `details` | Безопасные детали: `created_via`, `is_custom_alias`, `changed_fields`, `scopes`, `tool` и т. п. |
+| `request_id`, `trace_id`, `span_id` | Корреляция с HTTP-запросом, трейсом и логами |
+
+Хранение аудита определяется retention Loki (по умолчанию 7 дней); при необходимости долгосрочного хранения лог `shortify.audit` может быть направлен в отдельный sink/БД без изменения формата событий.

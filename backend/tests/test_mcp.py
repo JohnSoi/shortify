@@ -4,6 +4,7 @@
 
 import base64
 import json
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -380,6 +381,7 @@ async def _run_rate_limit_check(api_client: AsyncClient, monkeypatch: pytest.Mon
 async def test_mcp_tools_scopes_and_rate_limit(
     api_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """
     Запускает Streamable HTTP MCP-сессию и проверяет инструменты, scopes и
@@ -390,12 +392,15 @@ async def test_mcp_tools_scopes_and_rate_limit(
         поэтому все сценарии с реальным MCP-транспортом объединены в один
         тест под общим ``session_manager.run()``.
     """
-    async with mcp_server.session_manager.run():
-        await _run_full_tool_cycle(api_client)
-        await _run_scope_checks(api_client)
-        await _run_rate_limit_check(api_client, monkeypatch)
+    with caplog.at_level(logging.INFO, logger="shortify.audit"):
+        async with mcp_server.session_manager.run():
+            await _run_full_tool_cycle(api_client)
+            await _run_scope_checks(api_client)
+            await _run_rate_limit_check(api_client, monkeypatch)
 
     mcp_calls: float = float(
         REGISTRY.get_sample_value("shortify_mcp_tool_calls_total", {"tool": "shorten_url", "status": "ok"}) or 0.0
     )
     assert mcp_calls >= 1.0
+    audit_records: list[logging.LogRecord] = [record for record in caplog.records if record.name == "shortify.audit"]
+    assert any(getattr(record, "event", None) == "mcp.tool_call" for record in audit_records)

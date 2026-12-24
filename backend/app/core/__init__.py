@@ -5,9 +5,28 @@
 пакета ``app.core``.
 """
 
+from .audit import log_audit_event
 from .config import settings
 from .consts import (
     ALIAS_MAX_LENGTH,
+    AUDIT_ACTOR_ANONYMOUS,
+    AUDIT_ACTOR_MCP,
+    AUDIT_ACTOR_USER,
+    AUDIT_ENTITY_API_KEY,
+    AUDIT_ENTITY_LINK,
+    AUDIT_ENTITY_MCP_TOOL,
+    AUDIT_ENTITY_USER,
+    AUDIT_EVENT_API_KEY_CREATE,
+    AUDIT_EVENT_API_KEY_REVOKE,
+    AUDIT_EVENT_AUTH_LOGIN,
+    AUDIT_EVENT_AUTH_LOGOUT,
+    AUDIT_EVENT_AUTH_REGISTER,
+    AUDIT_EVENT_LINK_CREATE,
+    AUDIT_EVENT_LINK_DELETE,
+    AUDIT_EVENT_LINK_UPDATE,
+    AUDIT_EVENT_MCP_TOOL_CALL,
+    AUDIT_RESULT_FAILURE,
+    AUDIT_RESULT_SUCCESS,
     BACKGROUND_TASK_ANALYTICS_RECORD_CLICK,
     CACHE_NAME_QR,
     CACHE_NAME_REDIRECT,
@@ -83,11 +102,31 @@ from .security import (
     hash_password,
     verify_password,
 )
+from .sentry import capture_exception, configure_sentry
+from .tracing import configure_tracing, shutdown_tracing
 from .types import ApiKeyScope
 from .utils import build_error_response, register_exception_handlers
 
 __all__ = [
     "ALIAS_MAX_LENGTH",
+    "AUDIT_ACTOR_ANONYMOUS",
+    "AUDIT_ACTOR_MCP",
+    "AUDIT_ACTOR_USER",
+    "AUDIT_ENTITY_API_KEY",
+    "AUDIT_ENTITY_LINK",
+    "AUDIT_ENTITY_MCP_TOOL",
+    "AUDIT_ENTITY_USER",
+    "AUDIT_EVENT_API_KEY_CREATE",
+    "AUDIT_EVENT_API_KEY_REVOKE",
+    "AUDIT_EVENT_AUTH_LOGIN",
+    "AUDIT_EVENT_AUTH_LOGOUT",
+    "AUDIT_EVENT_AUTH_REGISTER",
+    "AUDIT_EVENT_LINK_CREATE",
+    "AUDIT_EVENT_LINK_DELETE",
+    "AUDIT_EVENT_LINK_UPDATE",
+    "AUDIT_EVENT_MCP_TOOL_CALL",
+    "AUDIT_RESULT_FAILURE",
+    "AUDIT_RESULT_SUCCESS",
     "BACKGROUND_TASK_ANALYTICS_RECORD_CLICK",
     "CACHE_NAME_QR",
     "CACHE_NAME_REDIRECT",
@@ -133,12 +172,15 @@ __all__ = [
     "UnauthorizedError",
     "build_error_response",
     "build_rate_limit_headers",
+    "capture_exception",
     "check_database",
     "check_rate_limit",
     "check_redis",
     "close_redis",
     "compute_visitor_hash",
     "configure_logging",
+    "configure_sentry",
+    "configure_tracing",
     "create_access_token",
     "create_refresh_token",
     "decode_token",
@@ -153,6 +195,7 @@ __all__ = [
     "hash_ip_address",
     "hash_password",
     "is_reserved_alias",
+    "log_audit_event",
     "record_background_error",
     "record_cache_request",
     "record_geoip_fallback",
@@ -165,6 +208,7 @@ __all__ = [
     "render_metrics",
     "seconds_until_utc_midnight",
     "settings",
+    "shutdown_tracing",
     "validate_alias",
     "validate_url",
     "verify_password",

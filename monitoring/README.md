@@ -31,8 +31,9 @@ docker compose -f docker-compose.monitoring.yml up -d
 | Prometheus | Сбор метрик backend и exporters, вычисление алертов (retention 15d) | `prometheus/prometheus.yml`, `prometheus/alerts.yml` |
 | Alertmanager | Маршрутизация алертов; webhook через `ALERT_WEBHOOK_URL` | `alertmanager/` |
 | Loki | Хранилище логов (retention 7d) | `loki/loki.yml` |
+| Tempo | Приём OTLP-трейсов по HTTP/gRPC (порты 4318/4317), retention 7d | `tempo/tempo.yml` |
 | Promtail | Сбор JSON-логов контейнеров проекта `shortify` через Docker socket | `promtail/promtail.yml` |
-| Grafana | Дашборды «Shortify — Обзор» и «Shortify — Инфраструктура» | `grafana/provisioning/`, `grafana/dashboards/` |
+| Grafana | Дашборды «Shortify — Обзор» и «Shortify — Инфраструктура», datasource Tempo для трейсов | `grafana/provisioning/`, `grafana/dashboards/` |
 | Exporters | Метрики хоста, PostgreSQL, Redis; HTTPS/TLS-проба `https://nginx/health` | `blackbox/blackbox.yml` |
 
 ## Уведомления
@@ -63,7 +64,21 @@ docker run --rm -v "$PWD/monitoring/loki/loki.yml:/etc/loki/loki.yml:ro" \
 docker run --rm -v "$PWD/monitoring/promtail/promtail.yml:/etc/promtail/config.yml:ro" \
   --entrypoint /usr/bin/promtail grafana/promtail:3.3.2 \
   "-config.file=/etc/promtail/config.yml" "-check-syntax"
+
+docker run --rm -v "$PWD/monitoring/tempo/tempo.yml:/etc/tempo/tempo.yml:ro" \
+  --entrypoint /tempo grafana/tempo:2.6.1 \
+  "-config.file=/etc/tempo/tempo.yml" "-config.verify=true"
 ```
+
+## Трейсинг OpenTelemetry
+
+1. Включите трейсинг в корневом `.env`: `OTEL_ENABLED=true`, при необходимости измените
+   `OTEL_EXPORTER_OTLP_ENDPOINT` (по умолчанию `http://tempo:4318/v1/traces`).
+2. Перезапустите backend: `docker compose -f docker-compose.prod.yml up -d backend`.
+3. В Grafana выберите datasource **Tempo** (Explore → Search по `service.name=shortify-backend`);
+   JSON-логи backend/Nginx содержат `trace_id`/`span_id`, а Promtail отправляет логи с метками
+   `project`, `service`, `level` в Loki. Tempo хранит трейсы 7 дней (`compactor.compaction.block_retention`).
+
 
 ## Бэкапы
 

@@ -138,11 +138,26 @@ docker compose exec backend alembic check          # проверка расхо
 | `PASSWORD_ATTEMPT_LIMIT` / `PASSWORD_ATTEMPT_WINDOW_SECONDS` | `10` / `600` | Подбор пароля ссылки |
 | `REDIRECT_RATE_LIMIT` / `REDIRECT_RATE_WINDOW_SECONDS` | `300` / `60` | Переходы по коротким ссылкам |
 
+### Наблюдаемость, Sentry и OpenTelemetry
+
+| Переменная | По умолчанию | Описание |
+|---|---|---|
+| `SENTRY_DSN` | пусто | DSN Sentry/GlitchTip для backend (пусто — интеграция отключена) |
+| `SENTRY_RELEASE` | `shortify-backend@0.1.0` | Релиз backend в событиях Sentry |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0` | Доля трейсов Sentry (0 — только ошибки) |
+| `OTEL_ENABLED` | `false` | Включение OpenTelemetry-трейсинга backend |
+| `OTEL_SERVICE_NAME` | `shortify-backend` | Имя сервиса в трейсах |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://tempo:4318/v1/traces` | OTLP HTTP endpoint экспортёра (Tempo/Jaeger) |
+| `OTEL_TRACES_SAMPLE_RATIO` | `1.0` | Доля сэмплирования трейсов (0.0–1.0) |
+
 ### Фронтенд
 
 | Переменная | По умолчанию | Описание |
 |---|---|---|
 | `VITE_API_BASE_URL` | пусто | Базовый URL API при сборке Vite (пусто — тот же origin) |
+| `VITE_SENTRY_DSN` | пусто | DSN Sentry/GlitchTip для frontend (передаётся build-arg при сборке) |
+| `VITE_SENTRY_ENVIRONMENT` | `development` | Окружение для событий Sentry frontend |
+| `VITE_SENTRY_TRACES_SAMPLE_RATE` | `0` | Доля трейсов Sentry frontend |
 
 ## GeoLite2 (опционально)
 
@@ -302,8 +317,10 @@ API-ключ создаётся в кабинете (`/keys`) или через 
 - **Логи backend** — структурированный JSON в `stderr` (поля `timestamp`, `level`, `service`, `logger`, `message`, `request_id`, при необходимости `exception` и `extra`). Пароли, токены, cookie, `Authorization`, `plain_key`, `shrt_...` и `Bearer ...` автоматически редактируются в `[REDACTED]`.
 - **`X-Request-ID`** — Nginx генерирует `$request_id` и передаёт его в backend; backend валидирует заголовок (или генерирует новый), возвращает его клиенту и пишет во все логи запроса. Access-логи backend (`shortify.access`) и Nginx (`shortify_json`) — JSON-строки с общим `request_id`.
 - **Метрики** — внутренний `GET /metrics` в формате Prometheus: HTTP-запросы и латентность, результаты редиректов, созданные ссылки по `created_via`, отказы rate limiter'а по сценариям, вызовы и длительность MCP-инструментов, попадания/промахи кэша редиректов и QR, ошибки фоновых задач и GeoIP fallback. Через публичный Nginx `/metrics` возвращает `404`; сбор выполняется из внутренней Docker-сети (`http://backend:8000/metrics`).
-- **Ротация логов** — в `docker-compose.prod.yml` для всех сервисов настроен драйвер `json-file` с `max-size: 10m` и `max-file: 5`.
-- **Развитие** — поэтапный план внедрения Sentry/OpenTelemetry и аудита описан в [`spec.md`](./spec.md) (Этапы 11–13, §11).
+- **Трейсинг (OpenTelemetry + Tempo)** — при `OTEL_ENABLED=true` backend инструментирует FastAPI, SQLAlchemy, Redis и HTTPX, экспортирует OTLP HTTP-трейсы в Tempo (`http://tempo:4318/v1/traces`), а JSON-логи получают поля `trace_id` и `span_id`. Входной `traceparent` (W3C Trace Context) пробрасывается через Nginx в backend. В Grafana добавлен datasource `Tempo` со связкой «трейс → логи Loki». Записи `GET /health` и `GET /metrics` исключены из трейсов.
+- **Ошибки (Sentry/GlitchTip)** — опционально включается через `SENTRY_DSN` (backend) и `VITE_SENTRY_DSN` (frontend). Персональные данные отключены (`send_default_pii=False` / `dataCollection` без PII), тела запросов и чувствительные заголовки вычищаются, к событиям backend добавляется тег `request_id`. Frontend-переменные `VITE_*` передаются как build-args Dockerfile — после их изменения пересоберите frontend.
+- **Аудит-лог** — отдельный поток `shortify.audit` в JSON-логах: события `auth.register`, `auth.login` (успех/неудача), `auth.logout`, `link.create`, `link.update`, `link.delete`, `api_key.create`, `api_key.revoke`, `mcp.tool_call`. Поля: `event`, `actor_type`, `actor_id`, `entity_type`, `entity_id`, `result`, безопасные `details`, `request_id` и `trace_id`. Пароли, токены, `plain_key`, email, сырые IP и URL в аудит не попадают.
+- **Ротация и retention** — в `docker-compose.prod.yml` для всех сервисов настроен драйвер `json-file` с `max-size: 10m` и `max-file: 5`; Prometheus хранит метрики 15 дней, Loki — логи 7 дней (можно изменить в `monitoring/loki/loki.yml`), Tempo — трейсы 7 дней (`monitoring/tempo/tempo.yml`).
 
 ### Стек мониторинга (Prometheus + Grafana + Loki)
 
@@ -314,7 +331,8 @@ API-ключ создаётся в кабинете (`/keys`) или через 
 | `prometheus` | Сбор метрик backend (`/metrics`), exporters и blackbox-probe |
 | `alertmanager` | Маршрутизация алертов; webhook задаётся через `ALERT_WEBHOOK_URL` |
 | `loki` + `promtail` | Централизованный сбор JSON-логов контейнеров проекта `shortify` |
-| `grafana` | Дашборды «Shortify — Обзор» и «Shortify — Инфраструктура» |
+| `tempo` | Приём OTLP-трейсов от backend и их хранение (Tempo datasource в Grafana) |
+| `grafana` | Дашборды «Shortify — Обзор» и «Shortify — Инфраструктура», Explore для логов и трейсов |
 | `node_exporter`, `postgres_exporter`, `redis_exporter` | Метрики хоста, PostgreSQL и Redis |
 | `blackbox_exporter` | Проверка HTTPS `/health` и срока действия TLS-сертификата |
 
@@ -325,8 +343,9 @@ docker compose -f docker-compose.monitoring.yml up -d
 ```
 
 - Grafana доступна только на localhost: <http://127.0.0.1:3000> (на удалённом сервере — через SSH-туннель). Логин/пароль берутся из `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (см. `.env.example`).
-- Prometheus, Alertmanager, Loki и exporters наружу не публикуются; отладка — через `docker compose -f docker-compose.monitoring.yml exec ...`.
-- Метрики сохраняются 15 дней, логи в Loki — 7 дней (`monitoring/loki/loki.yml`), дашборды и datasource'ы провижинятся автоматически (`monitoring/grafana/provisioning/`).
+- Prometheus, Alertmanager, Loki, Tempo и exporters наружу не публикуются; отладка — через `docker compose -f docker-compose.monitoring.yml exec ...`.
+- Метрики сохраняются 15 дней, логи в Loki — 7 дней (`monitoring/loki/loki.yml`), трейсы в Tempo — 7 дней (`monitoring/tempo/tempo.yml`), дашборды и datasource'ы провижинятся автоматически (`monitoring/grafana/provisioning/`).
+- Чтобы включить трейсинг backend, задайте `OTEL_ENABLED=true` в `.env` (по умолчанию `false`, чтобы не шуметь без Tempo). При запуске backend раньше Tempo первый батч экспортёра может залогировать предупреждение таймаута — последующие спаны экспортируются штатно.
 - Правила алертов — в [`monitoring/prometheus/alerts.yml`](./monitoring/prometheus/alerts.yml): доступность backend/PostgreSQL/Redis, доля 5xx, p95 latency, всплеск `429`, ошибки фоновых задач, GeoIP fallback, диск, соединения PostgreSQL, память/eviction Redis, TLS-сертификат и HTTPS-проверка.
 - Для уведомлений в Telegram/email/webhook задайте `ALERT_WEBHOOK_URL` в `.env` (Alertmanager отправит JSON на этот URL); без него алерты видны в UI Alertmanager.
 - Алерт об устаревании бэкапа PostgreSQL подключается после появления метрики бэкапов (например, `shortify_last_backup_timestamp_seconds` через `node_exporter` textfile collector).
@@ -426,6 +445,7 @@ npm run build
 │   ├── prometheus/           # Конфигурация сбора метрик и правила алертов
 │   ├── alertmanager/         # Маршрутизация алертов и webhook-шаблон
 │   ├── loki/                 # Хранилище логов
+│   ├── tempo/                # Хранилище OTLP-трейсов
 │   ├── promtail/             # Сбор Docker-логов
 │   ├── blackbox/             # HTTPS/TLS-пробы
 │   └── grafana/              # Provisioning datasource'ов и дашборды

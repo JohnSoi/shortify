@@ -8,7 +8,15 @@ from typing import Any
 from mcp.server import MethodHandler, MethodMiddleware, ServerRequestContext
 from mcp_types import CallToolRequestParams, CallToolResult, Result
 
-from app.core import record_mcp_tool_call
+from app.core import (
+    AUDIT_ACTOR_MCP,
+    AUDIT_ENTITY_MCP_TOOL,
+    AUDIT_EVENT_MCP_TOOL_CALL,
+    AUDIT_RESULT_FAILURE,
+    AUDIT_RESULT_SUCCESS,
+    log_audit_event,
+    record_mcp_tool_call,
+)
 
 from .consts import MCP_STATUS_ERROR, MCP_STATUS_OK
 
@@ -53,6 +61,8 @@ class McpToolMetricsMiddleware(MethodMiddleware):
         Notes:
             Метка ``tool`` берётся из ``params.name``; статус ``error``
             выставляется при исключении или ``CallToolResult.is_error``.
+            Каждый вызов также фиксируется в аудит-логе ``shortify.audit``
+            событием ``mcp.tool_call`` (без аргументов и секретов).
 
         Examples:
             >>> result = await middleware.on_call_tool(ctx, params, call_next)  # doctest: +SKIP
@@ -69,6 +79,13 @@ class McpToolMetricsMiddleware(MethodMiddleware):
                 status=MCP_STATUS_ERROR,
                 duration_seconds=time.perf_counter() - started_at,
             )
+            log_audit_event(
+                AUDIT_EVENT_MCP_TOOL_CALL,
+                actor_type=AUDIT_ACTOR_MCP,
+                entity_type=AUDIT_ENTITY_MCP_TOOL,
+                result=AUDIT_RESULT_FAILURE,
+                details={"tool": tool_name},
+            )
             raise
 
         if isinstance(result, CallToolResult) and result.is_error:
@@ -78,6 +95,13 @@ class McpToolMetricsMiddleware(MethodMiddleware):
             tool=tool_name,
             status=status,
             duration_seconds=time.perf_counter() - started_at,
+        )
+        log_audit_event(
+            AUDIT_EVENT_MCP_TOOL_CALL,
+            actor_type=AUDIT_ACTOR_MCP,
+            entity_type=AUDIT_ENTITY_MCP_TOOL,
+            result=AUDIT_RESULT_SUCCESS if status == MCP_STATUS_OK else AUDIT_RESULT_FAILURE,
+            details={"tool": tool_name},
         )
 
         return result
