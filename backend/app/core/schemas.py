@@ -18,6 +18,7 @@ class TokenPayload:
         user_id: Идентификатор пользователя из claim ``sub``.
         token_type: Тип токена: ``access`` или ``refresh``.
         jti: Уникальный идентификатор токена (для refresh хранится в Redis).
+        family_id: Идентификатор семейства refresh-токенов из claim ``fam``.
         issued_at: Время выпуска токена (UTC).
         expires_at: Время истечения токена (UTC).
 
@@ -43,6 +44,7 @@ class TokenPayload:
     jti: str
     issued_at: datetime
     expires_at: datetime
+    family_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

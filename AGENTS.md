@@ -307,6 +307,12 @@
   - Пароли: минимальная длина пароля аккаунта поднята с 8 до 15 символов (NIST SP 800-63B-4 для однофакторной аутентификации), пароля ссылки — с 4 до 12. Обновлены `app/schemas/consts.py`, docstring'и схем, `frontend/src/consts.ts`, RU/EN i18n, `.env.example`, `README.md`, `spec.md`.
   - Тесты: `test_links.py` (JWT-лимит создания и минимальная длина пароля ссылки), `test_api_keys.py` (создание ссылок по ключу не расходует JWT-лимит; лимит создания API-ключей `429`), `test_analytics.py` (максимальный диапазон 366, превышение, будущие даты, 1970-01-01 и дата раньше неё). Проверка: `ruff format --check`, `ruff check`, `mypy app tests`, `radon cc app -s -n C` — чисто; `pytest` — 135 passed; `npm run typecheck` и `npm run build` — без ошибок.
 
+- **2026-12-24 — Пост-ревью, Этап 2 (логин, Argon2id вне event loop, refresh-семейства):**
+  - `app/services/auth_service.py`: добавлен `DUMMY_PASSWORD_HASH` (Argon2id, создаётся при импорте); `authenticate_user()` проверяет dummy-хэш для несуществующего email, возвращает одинаковое публичное сообщение `Неверный email или пароль` для неверных данных и деактивированного аккаунта (внутренний аудит по-прежнему различает `invalid_credentials`/`inactive_account`).
+  - Argon2id вынесен из event loop: `app/core/security.py` содержит `hash_password_async`/`verify_password_async` и общий ограниченный `ThreadPoolExecutor` (`PASSWORD_HASH_MAX_WORKERS=4` в `Settings`, `.env.example`, README/spec); `register_user`, `create_link`, `apply_link_changes`, `verify_link_password` используют асинхронные обёртки. Синхронные `hash_password`/`verify_password` сохранены для тестов и dummy-хэша.
+  - Refresh-сессии: в refresh JWT добавлен claim `fam` (`TokenPayload.family_id`), Redis хранит `refresh:family:{user_id}:{fam}` с текущим `jti`; ротация сохраняет семейство, повторное использование старого токена отзывает семейство и текущий активный токен, logout удаляет активный ключ и семейство, не затрагивая другие независимые входы. Старые refresh-токены без `fam` обрабатываются как отдельное семейство по `jti`.
+  - Тесты: `test_auth.py` (dummy-хэш для неизвестного email, единое сообщение для inactive, reuse detection с сохранением другой сессии), `test_security.py` (async roundtrip и явный `family_id`). Проверка: `ruff format --check`, `ruff check`, `mypy app tests`, `radon cc app -s -n C` — чисто; `pytest` — 139 passed; `npm run typecheck` — без ошибок. MFA/WebAuthn осознанно вынесено в отдельный продуктовый этап.
+
 ---
 
 ## 3. Текущее состояние проекта

@@ -5,7 +5,7 @@
 from functools import lru_cache
 from typing import ClassVar
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .consts import UTF8_ENCODING
@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     api_key_create_rate_limit: int = 10
     api_key_create_rate_window_seconds: int = 60
     api_key_last_used_throttle_seconds: int = 60
+    password_hash_max_workers: int = Field(default=4, ge=1)
     password_attempt_limit: int = 10
     password_attempt_window_seconds: int = 600
     redirect_rate_limit: int = 300

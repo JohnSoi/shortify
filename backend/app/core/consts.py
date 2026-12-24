@@ -96,6 +96,7 @@ KNOWN_INSECURE_SECRET_VALUES: frozenset[str] = frozenset(
 REFRESH_COOKIE_NAME: str = "refresh_token"
 REFRESH_COOKIE_PATH: str = "/api/v1/auth"
 REFRESH_TOKEN_KEY_PREFIX: str = "refresh:"
+REFRESH_FAMILY_KEY_PREFIX: str = "refresh:family:"
 
 RATE_LIMIT_KEY_PREFIX: str = "rl:"
 RATE_LIMIT_AUTH_KEY_PREFIX: str = f"{RATE_LIMIT_KEY_PREFIX}auth:"

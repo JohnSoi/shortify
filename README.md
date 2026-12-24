@@ -111,6 +111,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `API_KEY_RANDOM_PART_LENGTH` | `32` | Длина случайной части API-ключа |
 | `API_KEY_DISPLAY_LENGTH` | `12` | Длина отображаемого префикса ключа |
 | `IP_HASH_SALT` | `change-me-...` | Соль для хэширования IP и `visitor_hash` |
+| `PASSWORD_HASH_MAX_WORKERS` | `4` | Размер ограниченного пула потоков для Argon2id |
 
 ### База данных и Redis
 

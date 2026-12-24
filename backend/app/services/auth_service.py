@@ -18,6 +18,7 @@ from app.core import (
     AUDIT_EVENT_AUTH_REGISTER,
     AUDIT_RESULT_FAILURE,
     AUDIT_RESULT_SUCCESS,
+    REFRESH_FAMILY_KEY_PREFIX,
     REFRESH_TOKEN_KEY_PREFIX,
     SECONDS_PER_DAY,
     ConflictError,
@@ -27,12 +28,15 @@ from app.core import (
     create_refresh_token,
     decode_token,
     hash_password,
+    hash_password_async,
     log_audit_event,
     settings,
-    verify_password,
+    verify_password_async,
 )
 from app.models import User
 from app.schemas import IssuedTokens
+
+DUMMY_PASSWORD_HASH: str = hash_password("dummy-password-for-timing")
 
 
 def _refresh_key(user_id: uuid.UUID, jti: str) -> str:
@@ -40,6 +44,13 @@ def _refresh_key(user_id: uuid.UUID, jti: str) -> str:
     Формирует ключ Redis для активного refresh-токена.
     """
     return f"{REFRESH_TOKEN_KEY_PREFIX}{user_id}:{jti}"
+
+
+def _refresh_family_key(user_id: uuid.UUID, family_id: str) -> str:
+    """
+    Формирует ключ Redis для семейства refresh-токенов.
+    """
+    return f"{REFRESH_FAMILY_KEY_PREFIX}{user_id}:{family_id}"
 
 
 def _normalize_email(email: str) -> str:
@@ -79,9 +90,10 @@ async def register_user(session: AsyncSession, *, email: str, password: str) -> 
     if existing is not None:
         raise ConflictError("Пользователь с таким email уже существует")
 
+    password_hash: str = await hash_password_async(password)
     user: User = User(
         email=normalized_email,
-        password_hash=hash_password(password),
+        password_hash=password_hash,
     )
     session.add(user)
 
@@ -121,8 +133,10 @@ async def authenticate_user(session: AsyncSession, *, email: str, password: str)
             аккаунт деактивирован.
 
     Notes:
-        Для несуществующего пользователя и неверного пароля возвращается
-        одинаковое сообщение, чтобы не раскрывать наличие аккаунта.
+        Для несуществующего пользователя проверяется заранее подготовленный
+        dummy-хэш Argon2id, чтобы время ответа было сопоставимо с проверкой
+        реального пользователя. Неверные учётные данные и деактивированный
+        аккаунт возвращают одинаковое публичное сообщение.
 
     Examples:
         >>> user = await authenticate_user(session, email="user@example.com", password="strongpass")
@@ -131,8 +145,10 @@ async def authenticate_user(session: AsyncSession, *, email: str, password: str)
     """
     normalized_email: str = _normalize_email(email)
     user: User | None = await session.scalar(select(User).where(User.email == normalized_email))
+    password_hash: str = user.password_hash if user is not None else DUMMY_PASSWORD_HASH
+    password_valid: bool = await verify_password_async(password, password_hash)
 
-    if user is None or not verify_password(password, user.password_hash):
+    if user is None or not password_valid:
         log_audit_event(
             AUDIT_EVENT_AUTH_LOGIN,
             actor_type=AUDIT_ACTOR_ANONYMOUS,
@@ -152,7 +168,7 @@ async def authenticate_user(session: AsyncSession, *, email: str, password: str)
             result=AUDIT_RESULT_FAILURE,
             details={"reason": "inactive_account"},
         )
-        raise UnauthorizedError("Аккаунт деактивирован")
+        raise UnauthorizedError("Неверный email или пароль")
 
     log_audit_event(
         AUDIT_EVENT_AUTH_LOGIN,
@@ -166,20 +182,29 @@ async def authenticate_user(session: AsyncSession, *, email: str, password: str)
     return user
 
 
-async def issue_tokens(user_id: uuid.UUID, redis: Any) -> IssuedTokens:
+async def issue_tokens(
+    user_id: uuid.UUID,
+    redis: Any,
+    *,
+    family_id: str | None = None,
+) -> IssuedTokens:
     """
-    Выпускает пару access/refresh токенов и сохраняет refresh ``jti`` в Redis.
+    Выпускает пару access/refresh токенов и сохраняет refresh-сессию в Redis.
 
     Args:
         user_id: Идентификатор пользователя.
         redis: Асинхронный клиент Redis.
+        family_id: Необязательный идентификатор семейства refresh-токенов.
+            Если не задан, создаётся новое семейство.
 
     Returns:
         IssuedTokens: Пара JWT-токенов для ответа и refresh cookie.
 
     Notes:
-        В Redis сохраняется ключ ``refresh:{user_id}:{jti}`` со значением
-        ``"1"`` и TTL, равным времени жизни refresh-токена
+        В Redis сохраняются ключ активного токена ``refresh:{user_id}:{jti}``
+        со значением ``"1"`` и ключ семейства
+        ``refresh:family:{user_id}:{fam}`` с текущим ``jti``. Оба ключа
+        получают TTL, равный времени жизни refresh-токена
         (``REFRESH_TOKEN_EXPIRE_DAYS``).
 
     Examples:
@@ -188,10 +213,12 @@ async def issue_tokens(user_id: uuid.UUID, redis: Any) -> IssuedTokens:
         'eyJ...'
     """
     access_token: str = create_access_token(user_id)
-    refresh_token: str = create_refresh_token(user_id)
+    resolved_family_id: str = family_id if family_id is not None else uuid.uuid4().hex
+    refresh_token: str = create_refresh_token(user_id, family_id=resolved_family_id)
     payload = decode_token(refresh_token, expected_type="refresh")
     ttl_seconds: int = settings.refresh_token_expire_days * SECONDS_PER_DAY
     await redis.set(_refresh_key(user_id, payload.jti), "1", ex=ttl_seconds)
+    await redis.set(_refresh_family_key(user_id, resolved_family_id), payload.jti, ex=ttl_seconds)
 
     tokens: IssuedTokens = IssuedTokens(
         access_token=access_token,
@@ -224,7 +251,9 @@ async def rotate_refresh_token(
 
     Notes:
         Старый ключ ``refresh:{user_id}:{jti}`` удаляется из Redis до выпуска
-        новой пары; повторное использование старого токена отклоняется.
+        новой пары. Ключ семейства хранит текущий ``jti``; повторное
+        использование уже ротированного токена при ещё существующем семействе
+        считается reuse-атакой и отзывает весь семейный сеанс.
 
     Examples:
         >>> new_tokens = await rotate_refresh_token(session, redis, old_refresh_token)
@@ -232,23 +261,32 @@ async def rotate_refresh_token(
         True
     """
     payload = decode_token(refresh_token, expected_type="refresh")
+    family_id: str = payload.family_id if payload.family_id is not None else payload.jti
     old_key: str = _refresh_key(payload.user_id, payload.jti)
+    family_key: str = _refresh_family_key(payload.user_id, family_id)
     deleted: int = int(await redis.delete(old_key))
 
     if deleted == 0:
+        current_jti: Any = await redis.get(family_key)
+
+        if current_jti is not None:
+            await redis.delete(family_key)
+            await redis.delete(_refresh_key(payload.user_id, str(current_jti)))
+
         raise TokenError("Сессия недействительна или уже завершена")
 
     user: User | None = await get_user_by_id(session, payload.user_id)
 
     if user is None or not user.is_active:
+        await redis.delete(family_key)
         raise UnauthorizedError("Пользователь не найден или деактивирован")
 
-    return await issue_tokens(payload.user_id, redis)
+    return await issue_tokens(payload.user_id, redis, family_id=family_id)
 
 
 async def revoke_refresh_token(redis: Any, refresh_token: str) -> None:
     """
-    Отзывает refresh-токен, удаляя его ``jti`` из Redis.
+    Отзывает refresh-токен и всё его семейство в Redis.
 
     Args:
         redis: Асинхронный клиент Redis.
@@ -259,7 +297,9 @@ async def revoke_refresh_token(redis: Any, refresh_token: str) -> None:
 
     Notes:
         Операция идемпотентна: отсутствующий, повреждённый или просроченный
-        токен не приводит к ошибке.
+        токен не приводит к ошибке. Удаляются активный ключ и ключ семейства,
+        поэтому logout завершает все токены данной сессии, но не другие входы
+        пользователя.
 
     Examples:
         >>> await revoke_refresh_token(redis, refresh_token)
@@ -270,7 +310,9 @@ async def revoke_refresh_token(redis: Any, refresh_token: str) -> None:
     except TokenError:
         return
 
+    family_id: str = payload.family_id if payload.family_id is not None else payload.jti
     await redis.delete(_refresh_key(payload.user_id, payload.jti))
+    await redis.delete(_refresh_family_key(payload.user_id, family_id))
     log_audit_event(
         AUDIT_EVENT_AUTH_LOGOUT,
         actor_type=AUDIT_ACTOR_USER,

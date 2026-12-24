@@ -18,7 +18,7 @@ from app.core import (
     UnauthorizedError,
     record_cache_request,
     settings,
-    verify_password,
+    verify_password_async,
 )
 from app.models import Link
 from app.schemas import CachedLink
@@ -231,7 +231,12 @@ async def verify_link_password(
     if not cached.is_active or is_cached_link_expired(cached):
         raise GoneError()
 
-    if link.password_hash is None or not verify_password(password, link.password_hash):
+    if link.password_hash is None:
+        raise UnauthorizedError("Неверный пароль")
+
+    password_valid: bool = await verify_password_async(password, link.password_hash)
+
+    if not password_valid:
         raise UnauthorizedError("Неверный пароль")
 
     return link

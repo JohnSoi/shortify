@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from user_agents import parse
 
-from app.core import InvalidQueryError, InvalidURLError, hash_password, settings, validate_url
+from app.core import InvalidQueryError, InvalidURLError, hash_password_async, settings, validate_url
 from app.models import ClickEvent, Link
 from app.schemas import CityCount, CountryCount, NamedCount, TimeseriesPoint
 
@@ -296,7 +296,7 @@ def parse_user_agent(user_agent: str) -> UserAgentInfo:
     return info
 
 
-def apply_link_changes(link: Link, changes: Mapping[str, Any]) -> None:
+async def apply_link_changes(link: Link, changes: Mapping[str, Any]) -> None:
     """
     Применяет изменения полей ссылки к ORM-модели без коммита.
 
@@ -317,7 +317,7 @@ def apply_link_changes(link: Link, changes: Mapping[str, Any]) -> None:
         Отсутствие ключа в ``changes`` означает «не менять поле».
 
     Examples:
-        >>> apply_link_changes(link, {"title": "Новый заголовок"})
+        >>> await apply_link_changes(link, {"title": "Новый заголовок"})
     """
 
     if "original_url" in changes:
@@ -343,7 +343,7 @@ def apply_link_changes(link: Link, changes: Mapping[str, Any]) -> None:
 
     if "password" in changes:
         raw_password: Any = changes["password"]
-        link.password_hash = None if raw_password is None else hash_password(str(raw_password))
+        link.password_hash = None if raw_password is None else await hash_password_async(str(raw_password))
 
 
 def resolve_analytics_period(

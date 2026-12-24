@@ -22,7 +22,7 @@ from app.core import (
     AUDIT_RESULT_SUCCESS,
     ConflictError,
     NotFoundError,
-    hash_password,
+    hash_password_async,
     log_audit_event,
     record_link_created,
     settings,
@@ -107,7 +107,7 @@ async def create_link(
         'promo'
     """
     validated_url: str = validate_url(original_url)
-    password_hash: str | None = hash_password(password) if password is not None else None
+    password_hash: str | None = await hash_password_async(password) if password is not None else None
 
     if custom_alias is not None:
         alias: str = validate_alias(custom_alias)
@@ -424,7 +424,7 @@ async def update_link(
         'Новый заголовок'
     """
     link: Link = await get_owned_link(session, link_id=link_id, owner_id=owner_id)
-    apply_link_changes(link, changes)
+    await apply_link_changes(link, changes)
     await session.commit()
     await session.refresh(link)
     await invalidate_link_cache(redis, link.short_code)

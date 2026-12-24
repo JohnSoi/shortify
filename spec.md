@@ -326,11 +326,13 @@ Shortify/
 ## 5. Безопасность, аутентификация и Rate Limiting
 
 ### 5.1 Детали аутентификации
-- **Пароли:** Argon2id через `pwdlib[argon2]`. Минимальная длина: 15 символов для аккаунта (однофакторная аутентификация, ориентир NIST SP 800-63B-4), 12 символов для пароля ссылки.
+- **Пароли:** Argon2id через `pwdlib[argon2]`. Минимальная длина: 15 символов для аккаунта (однофакторная аутентификация, ориентир NIST SP 800-63B-4), 12 символов для пароля ссылки. Хэширование и проверка выполняются в ограниченном пуле потоков (`PASSWORD_HASH_MAX_WORKERS`, по умолчанию 4), чтобы не блокировать event loop.
 - **JWT Access Token:** HS256 (или RS256), TTL **15 минут**, возвращается в JSON и хранится **в памяти** на фронтенде (не в `localStorage`).
-- **JWT Refresh Token:** TTL **7 дней**, `jti` сохраняется в Redis (`refresh:{user_id}:{jti}`). Передаётся в `httpOnly`, `SameSite=Lax`, `Secure` (в продакшене) cookie с областью `/api/v1/auth`.
-  - Обновление токена выполняет ротацию (старый `jti` сразу удаляется из Redis).
-  - Выход (logout) удаляет `jti` из Redis и очищает cookie.
+- **JWT Refresh Token:** TTL **7 дней**, `jti` сохраняется в Redis (`refresh:{user_id}:{jti}`), идентификатор семейства `fam` — в `refresh:family:{user_id}:{fam}`. Передаётся в `httpOnly`, `SameSite=Lax`, `Secure` (в продакшене) cookie с областью `/api/v1/auth`.
+  - Обновление токена выполняет ротацию (старый `jti` сразу удаляется из Redis, новый токен остаётся в том же семействе).
+  - Повторное использование уже ротированного refresh-токена при существующем семействе считается reuse-атакой и отзывает всё семейство (текущий токен и его сессию), не затрагивая другие независимые входы пользователя.
+  - Выход (logout) удаляет `jti` и семейство из Redis и очищает cookie.
+  - Для несуществующего email при входе проверяется dummy Argon2id-хэш; неверные учётные данные и деактивированный аккаунт возвращают одинаковый публичный ответ `401`.
 - **API-ключи:** формат `shrt_<32 случайных символа base62/urlsafe>`. В БД хранится только SHA-256 хэш. Передаются через:
   - `X-API-Key: shrt_...`
   - `Authorization: Bearer shrt_...`
@@ -365,6 +367,7 @@ Shortify/
 - `link:{code_lower}` → JSON `{id, original_url, expires_at, is_active, has_password, owner_id}` (TTL: 1 час, сбрасывается при обновлении/удалении)
 - `qr:{code_lower}:{fmt}:{size}` → байты изображения (TTL: 1 час, сбрасывается при удалении)
 - `refresh:{user_id}:{jti}` → `"1"` (TTL: 7 дней)
+- `refresh:family:{user_id}:{fam}` → текущий `jti` семейства (TTL: 7 дней)
 - `rl:...` → счётчик с `EXPIRE`
 
 ---
@@ -480,6 +483,7 @@ API_KEY_PREFIX=shrt_
 API_KEY_RANDOM_PART_LENGTH=32
 API_KEY_DISPLAY_LENGTH=12
 IP_HASH_SALT=change-me-random-salt-for-ip-hashing
+PASSWORD_HASH_MAX_WORKERS=4
 ACCESS_TOKEN_EXPIRE_MINUTES=15
 REFRESH_TOKEN_EXPIRE_DAYS=7
 
