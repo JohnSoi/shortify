@@ -313,6 +313,11 @@
   - Refresh-сессии: в refresh JWT добавлен claim `fam` (`TokenPayload.family_id`), Redis хранит `refresh:family:{user_id}:{fam}` с текущим `jti`; ротация сохраняет семейство, повторное использование старого токена отзывает семейство и текущий активный токен, logout удаляет активный ключ и семейство, не затрагивая другие независимые входы. Старые refresh-токены без `fam` обрабатываются как отдельное семейство по `jti`.
   - Тесты: `test_auth.py` (dummy-хэш для неизвестного email, единое сообщение для inactive, reuse detection с сохранением другой сессии), `test_security.py` (async roundtrip и явный `family_id`). Проверка: `ruff format --check`, `ruff check`, `mypy app tests`, `radon cc app -s -n C` — чисто; `pytest` — 139 passed; `npm run typecheck` — без ошибок. MFA/WebAuthn осознанно вынесено в отдельный продуктовый этап.
 
+- **2026-12-26 — Диагностика недоступности Redis на Amvera:**
+  - `check_redis()` больше не проглатывает ошибку `PING` молча: пишет JSON-предупреждение `event="redis_health_check_failed"` с безопасным `redis_target` (схема, host, port, db и наличие пароля без самого пароля), `error_type` и отредактированным `error`; это позволяет увидеть в логах Amvera точную причину (DNS, `Connection refused`, `NOAUTH`/`WRONGPASS`, таймаут).
+  - Тест `test_check_redis_logs_failure_without_password` в `tests/test_health.py` проверяет запись причины в лог и отсутствие пароля в сообщении.
+  - Особенность Amvera: Redis — отдельный преднастроенный сервис, а не контейнер `redis` из `docker-compose.yml`; `REDIS_URL` должен указывать на внутренний домен из вкладки «Инфо» того же региона (например, `redis://:<url-encoded-пароль>@<internal-host>:6379/0`).
+
 ---
 
 ## 3. Текущее состояние проекта

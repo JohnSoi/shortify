@@ -2,6 +2,8 @@
 Тесты эндпоинта проверки состояния /health.
 """
 
+import asyncio
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +12,7 @@ from fastapi import status
 from fastapi.testclient import TestClient
 
 import app.core as core
+from app.core import redis as redis_module
 from app.core import settings
 
 
@@ -96,3 +99,33 @@ def test_health_degraded_when_dependencies_fail(
     assert body["db"] == "error"
     assert body["redis"] == "error"
     assert isinstance(body["geoip"], bool)
+
+
+def test_check_redis_logs_failure_without_password(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    При ошибке подключения check_redis пишет в лог безопасное описание адреса и причину.
+    """
+
+    class FailingRedis:
+        async def ping(self) -> bool:
+            raise ConnectionError("connection refused")
+
+    monkeypatch.setattr(redis_module, "redis_client", FailingRedis())
+    monkeypatch.setattr(settings, "redis_url", "redis://:super-secret-password@run-redis:6379/0")
+
+    with caplog.at_level(logging.WARNING, logger="app.core.redis"):
+        result: bool = asyncio.run(redis_module.check_redis())
+
+    assert result is False
+
+    messages: str = "\n".join(record.getMessage() for record in caplog.records)
+    assert "redis://run-redis:6379/0 (with_password)" in messages
+    assert "ConnectionError" in messages
+    assert "super-secret-password" not in messages
+
+    record: logging.LogRecord = caplog.records[-1]
+    assert getattr(record, "event", "") == "redis_health_check_failed"
+    assert getattr(record, "error_type", "") == "ConnectionError"
