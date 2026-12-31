@@ -13,7 +13,7 @@ import {
   Sparkles,
 } from '@lucide/vue'
 
-import { createGuestLink } from '@/api/links'
+import { createGuestLink, createLink } from '@/api/links'
 import Badge from '@/components/common/Badge.vue'
 import Button from '@/components/common/Button.vue'
 import CopyButton from '@/components/common/CopyButton.vue'
@@ -22,12 +22,16 @@ import {
   GUEST_DAILY_LIMIT_FALLBACK,
 } from '@/consts'
 import { useAuthStore } from '@/stores/auth'
-import type { GuestLinkResponse } from '@/types/api'
 import {
   getApiErrorCode,
   getResponseHeaderNumber,
   resolveApiErrorMessage,
 } from '@/utils/errors'
+
+interface ShortLinkResult {
+  short_url: string
+  expires_at: string | null
+}
 
 interface FeatureInfo {
   icon: Component
@@ -51,10 +55,11 @@ const url = ref<string>('')
 const loading = ref<boolean>(false)
 const errorMessage = ref<string>('')
 const limitReached = ref<boolean>(false)
-const result = ref<GuestLinkResponse | null>(null)
+const result = ref<ShortLinkResult | null>(null)
 const quotaRemaining = ref<number | null>(null)
 const quotaLimit = ref<number>(GUEST_DAILY_LIMIT_FALLBACK)
 
+const isAuthenticated = computed<boolean>(() => auth.isAuthenticated)
 const quotaRemainingDisplay = computed<number>(() => quotaRemaining.value ?? quotaLimit.value)
 const isQuotaExhausted = computed<boolean>(() => quotaRemaining.value === 0)
 const quotaBadgeText = computed<string>(() =>
@@ -96,13 +101,19 @@ async function handleSubmit(): Promise<void> {
   loading.value = true
 
   try {
-    const response: GuestLinkResponse = await createGuestLink({ original_url: trimmedUrl })
-    result.value = response
-    quotaRemaining.value = response.quota_remaining
-    quotaLimit.value = response.quota_limit
+    if (isAuthenticated.value) {
+      const link = await createLink({ original_url: trimmedUrl })
+      result.value = { short_url: link.short_url, expires_at: link.expires_at }
+    } else {
+      const response = await createGuestLink({ original_url: trimmedUrl })
+      result.value = { short_url: response.short_url, expires_at: response.expires_at }
+      quotaRemaining.value = response.quota_remaining
+      quotaLimit.value = response.quota_limit
+    }
+
     url.value = ''
   } catch (error) {
-    if (getApiErrorCode(error) === 'rate_limit_exceeded') {
+    if (!isAuthenticated.value && getApiErrorCode(error) === 'rate_limit_exceeded') {
       applyQuota(error)
     }
 
@@ -128,7 +139,7 @@ async function handleSubmit(): Promise<void> {
           <div class="space-y-6">
             <Badge variant="info">
               <Sparkles :size="13" aria-hidden="true" />
-              {{ t('home.badge') }}
+              {{ isAuthenticated ? t('home.badgeAuth') : t('home.badge') }}
             </Badge>
 
             <div class="space-y-4">
@@ -136,7 +147,7 @@ async function handleSubmit(): Promise<void> {
                 {{ t('home.title') }}
               </h1>
               <p class="max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
-                {{ t('home.subtitle') }}
+                {{ isAuthenticated ? t('home.subtitleAuth') : t('home.subtitle') }}
               </p>
             </div>
 
@@ -149,8 +160,11 @@ async function handleSubmit(): Promise<void> {
               <h2 class="text-xl font-bold text-slate-900 dark:text-white">
                 {{ t('home.formTitle') }}
               </h2>
-              <Badge :variant="isQuotaExhausted ? 'danger' : 'info'">
+              <Badge v-if="!isAuthenticated" :variant="isQuotaExhausted ? 'danger' : 'info'">
                 {{ quotaBadgeText }}
+              </Badge>
+              <Badge v-else variant="success">
+                {{ t('home.accountBadge') }}
               </Badge>
             </div>
 
@@ -219,12 +233,23 @@ async function handleSubmit(): Promise<void> {
                 <CopyButton :text="result.short_url" size="md" />
               </div>
 
-              <p class="mt-3 text-xs text-indigo-700/80 dark:text-indigo-300/80">
-                {{ t('home.expiresAt', { date: formatDate(result.expires_at) }) }}
+              <p
+                v-if="result.expires_at"
+                class="mt-3 text-xs text-indigo-700/80 dark:text-indigo-300/80"
+              >
+                {{ t('home.expiresAt', { date: result.expires_at ? formatDate(result.expires_at) : '' }) }}
               </p>
               <p class="mt-1 text-xs text-indigo-700/70 dark:text-indigo-300/70">
-                {{ t('home.resultHint') }}
+                {{ isAuthenticated ? t('home.accountResultHint') : t('home.resultHint') }}
               </p>
+              <RouterLink
+                v-if="isAuthenticated"
+                :to="{ name: 'dashboard' }"
+                class="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 transition hover:text-indigo-500 dark:text-indigo-300"
+              >
+                {{ t('home.ctaDashboard') }}
+                <ArrowRight :size="13" aria-hidden="true" />
+              </RouterLink>
             </div>
           </section>
         </div>

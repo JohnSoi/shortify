@@ -3,6 +3,7 @@
  */
 
 export const LOCALE_STORAGE_KEY: string = 'shortify.locale'
+export const LOCALE_COOKIE_NAME: string = 'shortify_locale'
 export const THEME_STORAGE_KEY: string = 'shortify.theme'
 export const DEFAULT_TOAST_DURATION_MS: number = 4000
 export const GUEST_DAILY_LIMIT_FALLBACK: number = 5

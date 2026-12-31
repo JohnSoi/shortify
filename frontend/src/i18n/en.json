@@ -49,8 +49,12 @@
   },
   "home": {
     "badge": "Free and no registration required",
+    "badgeAuth": "You are signed in",
     "title": "Shorten links in a second",
     "subtitle": "Paste a long URL and get a short link instantly. Guests can create 5 links per day; an account unlocks analytics, QR codes, passwords and API access.",
+    "subtitleAuth": "Paste a long URL — the link will be saved to your dashboard right away.",
+    "accountBadge": "Saved to your dashboard",
+    "accountResultHint": "The link has been added to your dashboard and is ready to manage.",
     "formTitle": "Shorten a link",
     "urlLabel": "Long URL",
     "urlPlaceholder": "https://example.com/very/long/path",

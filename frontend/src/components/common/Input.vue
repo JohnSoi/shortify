@@ -28,7 +28,7 @@ const inputId = computed<string>(() => props.id ?? `field-${generatedId}`)
 const errorId = computed<string>(() => `${inputId.value}-error`)
 
 const inputClasses = computed<string[]>(() => [
-  'w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500',
+  'min-w-0 max-w-full w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition placeholder:text-slate-400 focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500',
   props.error
     ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/25 dark:border-rose-500'
     : 'border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/25 dark:border-slate-700',
@@ -36,7 +36,7 @@ const inputClasses = computed<string[]>(() => [
 </script>
 
 <template>
-  <div class="space-y-1.5">
+  <div class="min-w-0 space-y-1.5">
     <label
       v-if="label"
       :for="inputId"

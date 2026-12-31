@@ -197,20 +197,20 @@ function createdText(value: string): string {
       <article
         v-for="link in links"
         :key="link.id"
-        class="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+        class="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
       >
-        <div class="flex flex-wrap items-start justify-between gap-2">
-          <div class="min-w-0">
+        <div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
+          <div class="min-w-0 flex-1">
             <a
               :href="link.short_url"
               target="_blank"
               rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 font-mono text-sm font-semibold text-indigo-600 dark:text-indigo-400"
+              class="inline-flex max-w-full min-w-0 items-center gap-1 font-mono text-sm font-semibold text-indigo-600 dark:text-indigo-400"
             >
-              {{ link.short_code }}
-              <ExternalLink :size="12" aria-hidden="true" />
+              <span class="break-all">{{ link.short_code }}</span>
+              <ExternalLink :size="12" class="shrink-0" aria-hidden="true" />
             </a>
-            <p class="mt-1 line-clamp-1 text-sm font-medium text-slate-800 dark:text-slate-100">
+            <p class="mt-1 line-clamp-2 text-sm font-medium break-words text-slate-800 dark:text-slate-100">
               {{ link.title || t('links.noTitle') }}
             </p>
           </div>
@@ -219,7 +219,7 @@ function createdText(value: string): string {
           </Badge>
         </div>
 
-        <p class="mt-2 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">
+        <p class="mt-2 line-clamp-2 text-xs break-all text-slate-500 dark:text-slate-400">
           {{ link.original_url }}
         </p>
 
@@ -233,13 +233,13 @@ function createdText(value: string): string {
         </div>
 
         <dl class="mt-3 grid grid-cols-2 gap-2 text-xs">
-          <div>
+          <div class="min-w-0">
             <dt class="text-slate-500 dark:text-slate-400">{{ t('links.expires') }}</dt>
-            <dd class="mt-0.5 text-slate-700 dark:text-slate-200">{{ dateText(link.expires_at) }}</dd>
+            <dd class="mt-0.5 break-words text-slate-700 dark:text-slate-200">{{ dateText(link.expires_at) }}</dd>
           </div>
-          <div>
+          <div class="min-w-0">
             <dt class="text-slate-500 dark:text-slate-400">{{ t('links.created') }}</dt>
-            <dd class="mt-0.5 text-slate-700 dark:text-slate-200">{{ createdText(link.created_at) }}</dd>
+            <dd class="mt-0.5 break-words text-slate-700 dark:text-slate-200">{{ createdText(link.created_at) }}</dd>
           </div>
         </dl>
 
@@ -247,7 +247,7 @@ function createdText(value: string): string {
           <CopyButton :text="link.short_url" size="sm" />
           <button
             type="button"
-            class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            class="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
             @click="emit('qr', link)"
           >
             <QrCode :size="14" aria-hidden="true" />

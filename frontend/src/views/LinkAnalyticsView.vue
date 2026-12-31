@@ -286,7 +286,7 @@ onMounted(async () => {
                   :href="link.short_url"
                   target="_blank"
                   rel="noopener noreferrer"
-                  class="max-w-full truncate font-mono text-xs text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
+                  class="inline-block min-w-0 max-w-full truncate font-mono text-xs text-indigo-600 hover:text-indigo-500 dark:text-indigo-400"
                 >
                   {{ link.short_url }}
                 </a>
