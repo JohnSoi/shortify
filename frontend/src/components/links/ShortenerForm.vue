@@ -7,10 +7,15 @@ import Button from '@/components/common/Button.vue'
 import Input from '@/components/common/Input.vue'
 import {
   LINK_ALIAS_PATTERN,
+  LINK_MIN_TTL_MINUTES,
   LINK_PASSWORD_MIN_LENGTH,
 } from '@/consts'
 import type { CreateLinkPayload } from '@/types/api'
-import { fromDatetimeLocalValue } from '@/utils/format'
+import {
+  fromDatetimeLocalValue,
+  getMinDatetimeLocalValue,
+  isExpirationTooSoon,
+} from '@/utils/format'
 import { isValidHttpUrl } from '@/utils/validation'
 
 const props = defineProps<{
@@ -28,13 +33,19 @@ const url = ref<string>('')
 const customAlias = ref<string>('')
 const title = ref<string>('')
 const expiresAt = ref<string>('')
+const minExpiresAt = ref<string>(getMinDatetimeLocalValue(LINK_MIN_TTL_MINUTES))
 const password = ref<string>('')
 const localError = ref<string>('')
 
 const displayError = computed<string>(() => props.error || localError.value)
 
+function refreshMinExpiresAt(): void {
+  minExpiresAt.value = getMinDatetimeLocalValue(LINK_MIN_TTL_MINUTES)
+}
+
 function validate(): boolean {
   localError.value = ''
+  refreshMinExpiresAt()
 
   const trimmedUrl: string = url.value.trim()
 
@@ -60,6 +71,14 @@ function validate(): boolean {
 
   if (title.value.trim().length > 255) {
     localError.value = t('links.validation.titleTooLong')
+
+    return false
+  }
+
+  const expiresIso: string | null = fromDatetimeLocalValue(expiresAt.value)
+
+  if (expiresIso && isExpirationTooSoon(expiresIso, LINK_MIN_TTL_MINUTES)) {
+    localError.value = t('links.validation.expiresTooSoon')
 
     return false
   }
@@ -116,6 +135,7 @@ function reset(): void {
   customAlias.value = ''
   title.value = ''
   expiresAt.value = ''
+  minExpiresAt.value = getMinDatetimeLocalValue(LINK_MIN_TTL_MINUTES)
   password.value = ''
   localError.value = ''
 }
@@ -171,6 +191,7 @@ defineExpose({ reset })
         <Input
           v-model="expiresAt"
           type="datetime-local"
+          :min="minExpiresAt"
           :label="t('links.form.expiresLabel')"
           :hint="t('links.form.expiresHint')"
         />

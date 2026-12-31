@@ -11,6 +11,7 @@ export type TranslateFn = (key: string) => string
 
 const ERROR_MESSAGE_KEYS: Record<string, string> = {
   invalid_url: 'errors.invalidUrl',
+  invalid_expiration: 'errors.invalidExpiration',
   invalid_alias: 'errors.invalidAlias',
   reserved_alias: 'errors.reservedAlias',
   invalid_token: 'errors.unauthorized',

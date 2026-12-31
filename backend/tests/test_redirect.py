@@ -2,6 +2,7 @@
 Интеграционные тесты редиректов, кэша Redis и проверки пароля ссылок.
 """
 
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -50,7 +51,6 @@ async def _create_link(
     alias: str,
     original_url: str = "https://example.com/target",
     password: str | None = None,
-    expires_at: str | None = None,
 ) -> dict[str, Any]:
     """
     Создаёт пользовательскую ссылку через API и возвращает тело ответа.
@@ -64,9 +64,6 @@ async def _create_link(
     if password is not None:
         payload["password"] = password
 
-    if expires_at is not None:
-        payload["expires_at"] = expires_at
-
     response: Response = await api_client.post(
         "/api/v1/links",
         headers=_auth_headers(token),
@@ -76,6 +73,17 @@ async def _create_link(
     body: dict[str, Any] = response.json()
 
     return body
+
+
+async def _force_expire_link(alias: str) -> None:
+    """
+    Переводит срок действия ссылки в прошлое напрямую в БД для тестов.
+    """
+    async with AsyncSessionLocal() as session:
+        link: Link | None = await session.scalar(select(Link).where(Link.short_code == alias))
+        assert link is not None
+        link.expires_at = datetime(2020, 1, 1, tzinfo=UTC)
+        await session.commit()
 
 
 async def test_redirect_serves_from_cache_with_case_insensitive_code(api_client: AsyncClient) -> None:
@@ -251,8 +259,8 @@ async def test_redirect_expired_link_for_browser_and_json(api_client: AsyncClien
     await _create_link(
         api_client,
         alias="expired-link",
-        expires_at="2020-01-01T00:00:00Z",
     )
+    await _force_expire_link("expired-link")
 
     browser_response: Response = await api_client.get(
         "/expired-link",
@@ -386,10 +394,11 @@ async def test_verify_password_rejects_inactive_expired_and_unprotected_links(
     patch_expired: Response = await api_client.patch(
         f"/api/v1/links/{expired_response.json()['id']}",
         headers=headers,
-        json={"expires_at": "2020-01-01T00:00:00Z", "password": "expired-password"},
+        json={"password": "expired-password"},
     )
     assert patch_inactive.status_code == status.HTTP_200_OK
     assert patch_expired.status_code == status.HTTP_200_OK
+    await _force_expire_link("verify-expired")
 
     inactive_verify: Response = await api_client.post(
         "/api/v1/public/links/verify-inactive/verify",

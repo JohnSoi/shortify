@@ -14,7 +14,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from user_agents import parse
 
-from app.core import InvalidQueryError, InvalidURLError, hash_password_async, settings, validate_url
+from app.core import (
+    InvalidExpirationError,
+    InvalidQueryError,
+    InvalidURLError,
+    hash_password_async,
+    settings,
+    validate_url,
+)
 from app.models import ClickEvent, Link
 from app.schemas import CityCount, CountryCount, NamedCount, TimeseriesPoint
 
@@ -296,6 +303,71 @@ def parse_user_agent(user_agent: str) -> UserAgentInfo:
     return info
 
 
+def validate_link_expires_at(expires_at: datetime | None) -> None:
+    """
+    Проверяет, что срок действия ссылки не раньше минимально допустимого.
+
+    Args:
+        expires_at: Срок действия ссылки в UTC или с часовым поясом, либо
+            ``None`` для бессрочной ссылки.
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Raises:
+        InvalidExpirationError: Если срок действия раньше текущего момента
+            плюс ``settings.link_min_ttl_minutes`` минут.
+
+    Notes:
+        Наивные даты трактуются как UTC. Проверка используется при создании
+        и обновлении ссылки, чтобы нельзя было создать уже истёкшую ссылку.
+
+    Examples:
+        >>> from datetime import UTC, datetime, timedelta
+        >>> validate_link_expires_at(datetime.now(UTC) + timedelta(hours=2))
+    """
+    if expires_at is None:
+        return
+
+    normalized: datetime = expires_at if expires_at.tzinfo is not None else expires_at.replace(tzinfo=UTC)
+    expires_at_utc: datetime = normalized.astimezone(UTC)
+    minimum: datetime = datetime.now(UTC) + timedelta(minutes=settings.link_min_ttl_minutes)
+
+    if expires_at_utc < minimum:
+        raise InvalidExpirationError(
+            f"Срок действия ссылки должен быть не ранее чем через {settings.link_min_ttl_minutes} мин."
+        )
+
+
+def apply_link_expiration_change(link: Link, raw_expires_at: Any) -> None:
+    """
+    Проверяет и применяет новый срок действия ссылки.
+
+    Args:
+        link: Обновляемая ORM-модель ссылки.
+        raw_expires_at: Новое значение ``expires_at`` (``datetime`` или ``None``).
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Raises:
+        InvalidExpirationError: Если значение не является датой или раньше
+            минимально допустимого срока.
+
+    Notes:
+        Вынесена из ``apply_link_changes`` для удержания низкой
+        цикломатической сложности. ``None`` снимает ограничение по сроку.
+
+    Examples:
+        >>> apply_link_expiration_change(link, datetime.now(UTC) + timedelta(hours=2))
+    """
+    if raw_expires_at is not None and not isinstance(raw_expires_at, datetime):
+        raise InvalidExpirationError("Некорректный срок действия ссылки")
+
+    validate_link_expires_at(raw_expires_at)
+    link.expires_at = raw_expires_at
+
+
 async def apply_link_changes(link: Link, changes: Mapping[str, Any]) -> None:
     """
     Применяет изменения полей ссылки к ORM-модели без коммита.
@@ -310,6 +382,8 @@ async def apply_link_changes(link: Link, changes: Mapping[str, Any]) -> None:
 
     Raises:
         InvalidURLError: Если новый ``original_url`` пустой или некорректен.
+        InvalidExpirationError: Если новый ``expires_at`` раньше
+            минимально допустимого срока.
 
     Notes:
         Вынесена из ``update_link`` для снижения цикломатической сложности.
@@ -339,7 +413,7 @@ async def apply_link_changes(link: Link, changes: Mapping[str, Any]) -> None:
             link.is_active = bool(raw_active)
 
     if "expires_at" in changes:
-        link.expires_at = changes["expires_at"]
+        apply_link_expiration_change(link, changes["expires_at"])
 
     if "password" in changes:
         raw_password: Any = changes["password"]

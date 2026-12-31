@@ -220,7 +220,8 @@
       "aliasInvalid": "Alias must be 3 to 32 characters: letters, digits, hyphen or underscore.",
       "passwordTooShort": "Link password must be at least 12 characters.",
       "passwordTooLong": "Link password cannot be longer than 128 characters.",
-      "titleTooLong": "Title cannot be longer than 255 characters."
+      "titleTooLong": "Title cannot be longer than 255 characters.",
+      "expiresTooSoon": "Expiration must be at least 1 hour from now."
     },
     "form": {
       "createTitle": "New short link",
@@ -233,7 +234,7 @@
       "titleLabel": "Title or note",
       "titlePlaceholder": "For example, campaign landing page",
       "expiresLabel": "Expiration date",
-      "expiresHint": "Leave empty for a link that never expires.",
+      "expiresHint": "Leave empty for a link that never expires. Minimum: 1 hour from now.",
       "passwordLabel": "Link password",
       "passwordPlaceholder": "At least 12 characters",
       "passwordHint": "Visitors will need to enter the password before redirecting.",
@@ -360,6 +361,7 @@
     "network": "Could not reach the server. Check your connection.",
     "unknown": "Something went wrong. Please try again later.",
     "invalidUrl": "Invalid URL. Use a link starting with http:// or https://.",
+    "invalidExpiration": "Expiration must be at least 1 hour from now.",
     "invalidAlias": "Invalid alias.",
     "reservedAlias": "This alias is reserved.",
     "unauthorized": "Authentication required.",

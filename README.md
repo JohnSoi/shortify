@@ -130,6 +130,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 | `DEFAULT_CODE_LENGTH` | `7` | Длина генерируемого Base62-кода |
 | `GUEST_DAILY_LIMIT` | `5` | Лимит гостевых ссылок в сутки UTC на IP |
 | `GUEST_LINK_TTL_DAYS` | `7` | Срок жизни гостевой ссылки (дни) |
+| `LINK_MIN_TTL_MINUTES` | `60` | Минимальный срок действия ссылки от текущего момента (минуты) |
 | `LINK_CACHE_TTL_SECONDS` | `3600` | TTL кэша редиректов в Redis |
 | `QR_CACHE_TTL_SECONDS` | `3600` | TTL кэша QR-изображений в Redis |
 | `GEOIP_DB_PATH` | `/data/GeoLite2-City.mmdb` | Путь к локальной базе MaxMind GeoLite2 City |

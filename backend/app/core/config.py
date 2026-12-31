@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     default_code_length: int = 7
     guest_daily_limit: int = 5
     guest_link_ttl_days: int = 7
+    link_min_ttl_minutes: int = Field(default=60, ge=1)
 
     auth_rate_limit: int = 10
     auth_rate_window_seconds: int = 60

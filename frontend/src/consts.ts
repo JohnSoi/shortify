@@ -10,4 +10,5 @@ export const GUEST_DAILY_LIMIT_FALLBACK: number = 5
 export const ACCOUNT_PASSWORD_MIN_LENGTH: number = 15
 export const LINK_PASSWORD_MIN_LENGTH: number = 12
 export const LINK_ALIAS_PATTERN: RegExp = /^[a-zA-Z0-9_-]{3,32}$/
+export const LINK_MIN_TTL_MINUTES: number = 60
 export const LINKS_PAGE_SIZE: number = 10

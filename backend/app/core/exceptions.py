@@ -96,6 +96,21 @@ class InvalidURLError(AppError):
     default_message: str = "Некорректный URL"
 
 
+class InvalidExpirationError(AppError):
+    """
+    Ошибка некорректного срока действия ссылки.
+
+    Notes:
+        Используется, если срок действия раньше минимально допустимого
+        значения ``LINK_MIN_TTL_MINUTES`` от текущего момента. Возвращает
+        HTTP 422 и код ``invalid_expiration``.
+    """
+
+    status_code: int = status.HTTP_422_UNPROCESSABLE_CONTENT
+    error_code: str = "invalid_expiration"
+    default_message: str = "Срок действия ссылки должен быть не ранее чем через 1 час"
+
+
 class InvalidAliasError(AppError):
     """
     Ошибка валидации пользовательского алиаса.

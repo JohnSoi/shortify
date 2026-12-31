@@ -145,6 +145,44 @@ export function formatDateInput(date: Date): string {
 }
 
 /**
+ * Возвращает значение `min` для `input[type="datetime-local"]` с запасом
+ * вперёд от текущего момента.
+ *
+ * @param minutes Минимальный запас в минутах.
+ * @returns Строка `YYYY-MM-DDTHH:mm` в локальном времени.
+ * @remarks Используется для ограничения выбора срока действия ссылки.
+ * @example
+ * getMinDatetimeLocalValue(60)
+ */
+export function getMinDatetimeLocalValue(minutes: number): string {
+  return toDatetimeLocalValue(new Date(Date.now() + minutes * 60_000).toISOString())
+}
+
+/**
+ * Проверяет, что указанный момент не раньше минимального запаса от текущего.
+ *
+ * @param isoValue ISO-строка даты или `null`.
+ * @param minMinutes Минимальный запас в минутах.
+ * @returns `true`, если дата раньше требуемого минимума.
+ * @remarks Используется в формах создания и редактирования ссылки.
+ * @example
+ * isExpirationTooSoon(new Date().toISOString(), 60) // true
+ */
+export function isExpirationTooSoon(isoValue: string | null, minMinutes: number): boolean {
+  if (!isoValue) {
+    return false
+  }
+
+  const timestamp: number = new Date(isoValue).getTime()
+
+  if (Number.isNaN(timestamp)) {
+    return true
+  }
+
+  return timestamp < Date.now() + minMinutes * 60_000
+}
+
+/**
  * Возвращает локальную дату, отстоящую от сегодняшней на заданное число дней.
  *
  * @param daysAgo Количество дней назад (0 — сегодня).

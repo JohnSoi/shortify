@@ -2,7 +2,7 @@
 Интеграционные тесты управления короткими ссылками авторизованным владельцем.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -111,6 +111,64 @@ async def test_create_link_generates_base62_code(api_client: AsyncClient) -> Non
     assert all(char.isalnum() for char in code)
     assert body["is_custom_alias"] is False
     assert body["has_password"] is False
+
+
+async def test_link_expiration_must_be_at_least_one_hour_in_future(api_client: AsyncClient) -> None:
+    """
+    Создать или обновить ссылку с истёкшим/слишком близким сроком нельзя (422).
+    """
+    token: str = (await _register_user(api_client))[0]
+    headers: dict[str, str] = _auth_headers(token)
+    now: datetime = datetime.now(UTC)
+    too_soon: str = (now + timedelta(minutes=30)).isoformat()
+    valid_future: str = (now + timedelta(hours=2)).isoformat()
+
+    past_response: Response = await api_client.post(
+        "/api/v1/links",
+        headers=headers,
+        json={"original_url": "https://example.com/past", "expires_at": "2020-01-01T00:00:00Z"},
+    )
+    too_soon_response: Response = await api_client.post(
+        "/api/v1/links",
+        headers=headers,
+        json={"original_url": "https://example.com/soon", "expires_at": too_soon},
+    )
+
+    assert past_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert past_response.json()["error"]["code"] == "invalid_expiration"
+    assert too_soon_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert too_soon_response.json()["error"]["code"] == "invalid_expiration"
+
+    valid_response: Response = await api_client.post(
+        "/api/v1/links",
+        headers=headers,
+        json={"original_url": "https://example.com/valid", "expires_at": valid_future},
+    )
+    assert valid_response.status_code == status.HTTP_201_CREATED
+    link_id: str = valid_response.json()["id"]
+
+    invalid_patch: Response = await api_client.patch(
+        f"/api/v1/links/{link_id}",
+        headers=headers,
+        json={"expires_at": too_soon},
+    )
+    assert invalid_patch.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert invalid_patch.json()["error"]["code"] == "invalid_expiration"
+
+    valid_patch: Response = await api_client.patch(
+        f"/api/v1/links/{link_id}",
+        headers=headers,
+        json={"expires_at": valid_future},
+    )
+    assert valid_patch.status_code == status.HTTP_200_OK
+
+    clear_patch: Response = await api_client.patch(
+        f"/api/v1/links/{link_id}",
+        headers=headers,
+        json={"expires_at": None},
+    )
+    assert clear_patch.status_code == status.HTTP_200_OK
+    assert clear_patch.json()["expires_at"] is None
 
 
 async def test_duplicate_alias_is_case_insensitive(api_client: AsyncClient) -> None:
@@ -230,13 +288,11 @@ async def test_list_links_filters_search_pagination_and_sort(api_client: AsyncCl
             )
             assert patch_response.status_code == status.HTTP_200_OK
 
-        if body["short_code"] == "gamma-link":
-            patch_response = await api_client.patch(
-                f"/api/v1/links/{body['id']}",
-                headers=headers,
-                json={"expires_at": "2020-01-01T00:00:00Z"},
-            )
-            assert patch_response.status_code == status.HTTP_200_OK
+    async with AsyncSessionLocal() as session:
+        gamma_link: Link | None = await session.scalar(select(Link).where(Link.short_code == "gamma-link"))
+        assert gamma_link is not None
+        gamma_link.expires_at = datetime(2020, 1, 1, tzinfo=UTC)
+        await session.commit()
 
     all_response: Response = await api_client.get("/api/v1/links", headers=headers)
     assert all_response.status_code == status.HTTP_200_OK

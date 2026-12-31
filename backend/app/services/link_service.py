@@ -33,7 +33,13 @@ from app.models import Link
 
 from .consts import DEFAULT_PAGE_SIZE, MAX_CODE_GENERATION_ATTEMPTS
 from .types import CreatedVia, LinkSort, LinkStatus
-from .utils import apply_link_changes, generate_short_code, invalidate_link_cache, invalidate_qr_cache
+from .utils import (
+    apply_link_changes,
+    generate_short_code,
+    invalidate_link_cache,
+    invalidate_qr_cache,
+    validate_link_expires_at,
+)
 
 
 def _audit_link_created(link: Link, created_via: CreatedVia) -> None:
@@ -85,6 +91,8 @@ async def create_link(
 
     Raises:
         InvalidURLError: Если URL не прошёл валидацию.
+        InvalidExpirationError: Если срок действия раньше минимально
+            допустимого (``LINK_MIN_TTL_MINUTES`` от текущего момента).
         InvalidAliasError: Если алиас не соответствует формату.
         ReservedAliasError: Если алиас зарезервирован.
         ConflictError: Если алиас уже занят или не удалось подобрать
@@ -107,6 +115,7 @@ async def create_link(
         'promo'
     """
     validated_url: str = validate_url(original_url)
+    validate_link_expires_at(expires_at)
     password_hash: str | None = await hash_password_async(password) if password is not None else None
 
     if custom_alias is not None:
@@ -407,6 +416,8 @@ async def update_link(
         NotFoundError: Если ссылка не найдена или принадлежит другому
             пользователю.
         InvalidURLError: Если новый ``original_url`` некорректен.
+        InvalidExpirationError: Если новый ``expires_at`` раньше
+            минимально допустимого срока.
 
     Notes:
         ``password=None`` снимает пароль, строка пароля хэшируется Argon2id.

@@ -401,10 +401,10 @@ Shortify/
 
 ### 6.4 Управление ссылками (`/api/v1/links`)
 Принимает **JWT** (полный доступ к своим ссылкам) или **API-ключ** (с проверкой scope).
-- `POST /api/v1/links` (`links:write`) — создание ссылки с опциональными `custom_alias`, `title`, `expires_at`, `password`. Ответ `201`.
+- `POST /api/v1/links` (`links:write`) — создание ссылки с опциональными `custom_alias`, `title`, `expires_at` (не ранее чем через `LINK_MIN_TTL_MINUTES`, по умолчанию 60 минут от текущего момента), `password`. Ответ `201`. Нарушение минимального срока — `422` с кодом `invalid_expiration`.
 - `GET /api/v1/links` (`links:read`) — список с пагинацией (`page`, `page_size`, `search`, `status`: `all|active|inactive|expired`, `sort`: `created_at|clicks_count`).
 - `GET /api/v1/links/{link_id}` (`links:read`) — метаданные одной ссылки (`password_hash` не возвращается, только `has_password: bool`).
-- `PATCH /api/v1/links/{link_id}` (`links:write`) — обновление `original_url`, `title`, `is_active`, `expires_at`, `password` (или `remove_password: true`). Инвалидирует кэш в Redis.
+- `PATCH /api/v1/links/{link_id}` (`links:write`) — обновление `original_url`, `title`, `is_active`, `expires_at` (не ранее чем через `LINK_MIN_TTL_MINUTES` от текущего момента; `null` снимает ограничение), `password` (или `remove_password: true`). Инвалидирует кэш в Redis.
 - `DELETE /api/v1/links/{link_id}` (`links:delete`) — удаляет ссылку и инвалидирует кэш. Ответ `204`.
 - `GET /api/v1/links/{link_id}/qr?format=svg|png&size=256` (`qr:read`) — возвращает байты QR-кода с нужным `Content-Type` (`image/svg+xml` или `image/png`) и `Cache-Control`.
 
@@ -497,6 +497,7 @@ POSTGRES_PASSWORD=
 DEFAULT_CODE_LENGTH=7
 GUEST_DAILY_LIMIT=5
 GUEST_LINK_TTL_DAYS=7
+LINK_MIN_TTL_MINUTES=60           # минимальный срок действия ссылки от текущего момента (минуты)
 
 # Rate limiting (Redis): число запросов и окно в секундах
 AUTH_RATE_LIMIT=10

@@ -7,11 +7,14 @@ import Button from '@/components/common/Button.vue'
 import Input from '@/components/common/Input.vue'
 import Modal from '@/components/common/Modal.vue'
 import {
+  LINK_MIN_TTL_MINUTES,
   LINK_PASSWORD_MIN_LENGTH,
 } from '@/consts'
 import type { LinkItem, UpdateLinkPayload } from '@/types/api'
 import {
   fromDatetimeLocalValue,
+  getMinDatetimeLocalValue,
+  isExpirationTooSoon,
   toDatetimeLocalValue,
 } from '@/utils/format'
 import { isValidHttpUrl } from '@/utils/validation'
@@ -33,6 +36,8 @@ const { t } = useI18n()
 const originalUrl = ref<string>('')
 const title = ref<string>('')
 const expiresAt = ref<string>('')
+const initialExpiresAt = ref<string>('')
+const minExpiresAt = ref<string>(getMinDatetimeLocalValue(LINK_MIN_TTL_MINUTES))
 const password = ref<string>('')
 const removePassword = ref<boolean>(false)
 const localError = ref<string>('')
@@ -45,6 +50,8 @@ function syncFromLink(link: LinkItem | null): void {
   originalUrl.value = link.original_url
   title.value = link.title ?? ''
   expiresAt.value = toDatetimeLocalValue(link.expires_at)
+  initialExpiresAt.value = expiresAt.value
+  minExpiresAt.value = getMinDatetimeLocalValue(LINK_MIN_TTL_MINUTES)
   password.value = ''
   removePassword.value = false
   localError.value = ''
@@ -66,6 +73,7 @@ function close(): void {
 
 function validate(): boolean {
   localError.value = ''
+  minExpiresAt.value = getMinDatetimeLocalValue(LINK_MIN_TTL_MINUTES)
 
   const trimmedUrl: string = originalUrl.value.trim()
 
@@ -85,6 +93,16 @@ function validate(): boolean {
     localError.value = t('links.validation.titleTooLong')
 
     return false
+  }
+
+  if (expiresAt.value !== initialExpiresAt.value) {
+    const expiresIso: string | null = fromDatetimeLocalValue(expiresAt.value)
+
+    if (expiresIso && isExpirationTooSoon(expiresIso, LINK_MIN_TTL_MINUTES)) {
+      localError.value = t('links.validation.expiresTooSoon')
+
+      return false
+    }
   }
 
   if (!removePassword.value && password.value) {
@@ -113,7 +131,10 @@ function handleSubmit(): void {
   const payload: UpdateLinkPayload = {
     original_url: originalUrl.value.trim(),
     title: note ? note : null,
-    expires_at: fromDatetimeLocalValue(expiresAt.value),
+  }
+
+  if (expiresAt.value !== initialExpiresAt.value) {
+    payload.expires_at = fromDatetimeLocalValue(expiresAt.value)
   }
 
   if (removePassword.value && props.link.has_password) {
@@ -156,6 +177,7 @@ function handlePasswordInput(): void {
       <Input
         v-model="expiresAt"
         type="datetime-local"
+        :min="minExpiresAt"
         :label="t('links.form.expiresLabel')"
         :hint="t('links.form.expiresHint')"
       />
