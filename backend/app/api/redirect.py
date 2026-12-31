@@ -12,12 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import redirect_rate_limit
 from app.api.utils import build_no_store_headers, wants_json_response
 from app.core import (
+    REDIRECT_RESULT_EXPIRED,
+    REDIRECT_RESULT_NOT_FOUND,
+    REDIRECT_RESULT_OK,
+    REDIRECT_RESULT_PASSWORD,
     GoneError,
     NotFoundError,
     RateLimitResult,
     get_client_ip,
     get_db,
     get_redis,
+    record_redirect_result,
 )
 from app.schemas import CachedLink
 from app.services import (
@@ -95,6 +100,8 @@ async def redirect_short_code(
     json_requested: bool = wants_json_response(request)
 
     if cached is None:
+        record_redirect_result(REDIRECT_RESULT_NOT_FOUND)
+
         if json_requested:
             raise NotFoundError("Ссылка не найдена")
 
@@ -107,6 +114,8 @@ async def redirect_short_code(
     expired: bool = is_cached_link_expired(cached)
 
     if not cached.is_active or expired:
+        record_redirect_result(REDIRECT_RESULT_EXPIRED)
+
         if json_requested:
             raise GoneError()
 
@@ -120,6 +129,8 @@ async def redirect_short_code(
         )
 
     if cached.has_password:
+        record_redirect_result(REDIRECT_RESULT_PASSWORD)
+
         if json_requested:
             return JSONResponse(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -136,6 +147,7 @@ async def redirect_short_code(
             headers=build_no_store_headers(rate_limit_result),
         )
 
+    record_redirect_result(REDIRECT_RESULT_OK)
     background_tasks.add_task(
         record_click,
         link_id=cached.id,

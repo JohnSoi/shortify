@@ -9,13 +9,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.routing import Route
 
-from app.api.redirect import router as redirect_router
+from app.api import metrics_router, redirect_router
 from app.api.v1 import api_router, health_router
 from app.core import (
+    RequestContextMiddleware,
     close_redis,
+    configure_logging,
+    configure_sentry,
+    configure_tracing,
     dispose_database,
     register_exception_handlers,
     settings,
+    shutdown_tracing,
 )
 from app.mcp import mcp_http_app, mcp_server
 from app.services import close_geoip_reader
@@ -48,6 +53,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             close_geoip_reader()
             await close_redis()
             await dispose_database()
+            shutdown_tracing()
 
 
 def create_app() -> FastAPI:
@@ -68,6 +74,8 @@ def create_app() -> FastAPI:
         >>> app.title
         'Shortify'
     """
+    configure_logging()
+    configure_sentry()
     app: FastAPI = FastAPI(
         title=settings.app_name,
         version="0.1.0",
@@ -81,9 +89,11 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(RequestContextMiddleware)
 
     app.include_router(health_router)
     app.include_router(api_router)
+    app.include_router(metrics_router)
 
     # MCP Streamable HTTP эндпоинт и редирект по коротким кодам подключаются
     # после API, чтобы не перехватывать системные пути.
@@ -91,6 +101,7 @@ def create_app() -> FastAPI:
     app.router.routes.append(mcp_route)
     app.include_router(redirect_router)
     register_exception_handlers(app)
+    configure_tracing(app)
 
     return app
 

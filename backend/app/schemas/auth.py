@@ -17,7 +17,7 @@ class RegisterRequest(BaseModel):
 
     Attributes:
         email: Email пользователя (нормализуется в нижний регистр).
-        password: Пароль длиной от 8 до 128 символов.
+        password: Пароль длиной от 15 до 128 символов.
     """
 
     email: str = Field(max_length=255)

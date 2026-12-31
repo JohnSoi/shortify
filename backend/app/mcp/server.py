@@ -33,6 +33,7 @@ from app.services import list_links as list_owned_links
 from app.services import update_link as apply_link_changes
 
 from .auth import McpAuthMiddleware, require_mcp_scope
+from .metrics import McpToolMetricsMiddleware
 from .utils import (
     build_short_url,
     build_update_changes,
@@ -46,6 +47,7 @@ mcp_server: MCPServer = MCPServer(
     version="0.1.0",
     instructions="Shortify MCP: управление короткими ссылками, аналитикой и QR-кодами.",
 )
+mcp_server.middleware.append(McpToolMetricsMiddleware())
 
 
 @mcp_server.tool()

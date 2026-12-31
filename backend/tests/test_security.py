@@ -21,8 +21,10 @@ from app.core import (
     hash_api_key,
     hash_ip_address,
     hash_password,
+    hash_password_async,
     settings,
     verify_password,
+    verify_password_async,
 )
 
 
@@ -48,6 +50,19 @@ def test_password_hashes_are_salted_and_unique() -> None:
     assert first != second
     assert verify_password("same-password", first)
     assert verify_password("same-password", second)
+
+
+async def test_async_password_helpers_run_roundtrip() -> None:
+    """
+    Асинхронные обёртки хэшируют и проверяют пароль вне event loop.
+    """
+    hashed: str = await hash_password_async("async-strong-password")
+    wrong: bool = await verify_password_async("wrong-password", hashed)
+    correct: bool = await verify_password_async("async-strong-password", hashed)
+
+    assert hashed.startswith("$argon2id$")
+    assert wrong is False
+    assert correct is True
 
 
 def test_access_token_roundtrip() -> None:
@@ -77,10 +92,21 @@ def test_refresh_token_roundtrip_and_type_mismatch() -> None:
 
     assert payload.user_id == user_id
     assert payload.token_type == "refresh"
+    assert payload.family_id
     assert payload.expires_at - payload.issued_at == timedelta(days=settings.refresh_token_expire_days)
 
     with pytest.raises(TokenError):
         decode_token(token, expected_type="access")
+
+
+def test_refresh_token_preserves_explicit_family_id() -> None:
+    """
+    Ротированный refresh-токен сохраняет идентификатор семейства.
+    """
+    token: str = create_refresh_token(uuid4(), family_id="refresh-family-1")
+    payload: TokenPayload = decode_token(token, expected_type="refresh")
+
+    assert payload.family_id == "refresh-family-1"
 
 
 def test_expired_token_raises_expired_error() -> None:

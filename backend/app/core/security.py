@@ -2,9 +2,11 @@
 Криптографические примитивы: пароли, JWT, API-ключи и обезличенные хэши IP.
 """
 
+import asyncio
 import hashlib
 import secrets
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, cast
 
@@ -19,6 +21,10 @@ from .schemas import TokenPayload
 from .types import TokenType
 
 _password_hasher: PasswordHash = PasswordHash((Argon2Hasher(),))
+_password_executor: ThreadPoolExecutor = ThreadPoolExecutor(
+    max_workers=settings.password_hash_max_workers,
+    thread_name_prefix="shortify-password",
+)
 
 
 def hash_password(password: str) -> str:
@@ -72,11 +78,66 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
         return False
 
 
+async def hash_password_async(password: str) -> str:
+    """
+    Хэширует пароль Argon2id в ограниченном пуле потоков.
+
+    Args:
+        password: Пароль в открытом виде.
+
+    Returns:
+        str: Хэш пароля в формате PHC.
+
+    Notes:
+        Argon2id — CPU-bound операция, поэтому выполняется в отдельном
+        ограниченном ``ThreadPoolExecutor`` и не блокирует event loop.
+
+    Examples:
+        >>> hashed = await hash_password_async("strong-password")
+        >>> hashed.startswith("$argon2id$")
+        True
+    """
+    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+    hashed: str = await loop.run_in_executor(_password_executor, hash_password, password)
+
+    return hashed
+
+
+async def verify_password_async(plain_password: str, password_hash: str) -> bool:
+    """
+    Проверяет пароль Argon2id в ограниченном пуле потоков.
+
+    Args:
+        plain_password: Проверяемый пароль в открытом виде.
+        password_hash: Ранее сохранённый хэш пароля.
+
+    Returns:
+        bool: ``True``, если пароль совпадает с хэшем, иначе ``False``.
+
+    Notes:
+        Операция проверки выполняется вне event loop, а повреждённый хэш
+        безопасно превращается в ``False``.
+
+    Examples:
+        >>> hashed = await hash_password_async("strong-password")
+        >>> await verify_password_async("strong-password", hashed)
+        True
+    """
+    loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+    verified: bool = bool(
+        await loop.run_in_executor(_password_executor, verify_password, plain_password, password_hash)
+    )
+
+    return verified
+
+
 def _create_token(
     subject: uuid.UUID | str,
     token_type: TokenType,
     expires_delta: timedelta | None,
     default_ttl: timedelta,
+    *,
+    family_id: str | None = None,
 ) -> str:
     """
     Создаёт подписанный JWT с обязательным набором claims.
@@ -90,6 +151,10 @@ def _create_token(
         "iat": now,
         "exp": expires_at,
     }
+
+    if family_id is not None:
+        payload["fam"] = family_id
+
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 
@@ -130,6 +195,8 @@ def create_access_token(
 def create_refresh_token(
     subject: uuid.UUID | str,
     expires_delta: timedelta | None = None,
+    *,
+    family_id: str | None = None,
 ) -> str:
     """
     Создаёт JWT refresh-токен для пользователя.
@@ -138,14 +205,18 @@ def create_refresh_token(
         subject: Идентификатор пользователя (UUID или его строковое представление).
         expires_delta: Необязательный переопределённый срок жизни токена.
             По умолчанию используется ``REFRESH_TOKEN_EXPIRE_DAYS`` (7 дней).
+        family_id: Необязательный идентификатор семейства refresh-токенов.
+            Если не задан, создаётся новый уникальный идентификатор.
 
     Returns:
         str: Подписанный JWT (HS256) с claims ``sub``, ``type=refresh``,
-        ``jti``, ``iat`` и ``exp``.
+        ``jti``, ``fam``, ``iat`` и ``exp``.
 
     Notes:
         Значение ``jti`` из полезной нагрузки используется сервисом
-        аутентификации как ключ ``refresh:{user_id}:{jti}`` в Redis.
+        аутентификации как ключ ``refresh:{user_id}:{jti}`` в Redis, а
+        ``fam`` — как идентификатор семейства ``refresh:family:{user_id}:{fam}``
+        для обнаружения повторного использования refresh-токена.
 
     Examples:
         >>> token = create_refresh_token(uuid.uuid4())
@@ -154,11 +225,14 @@ def create_refresh_token(
         'refresh'
     """
     ttl: timedelta = timedelta(days=settings.refresh_token_expire_days)
+    resolved_family_id: str = family_id if family_id is not None else uuid.uuid4().hex
+
     return _create_token(
         subject,
         token_type="refresh",
         expires_delta=expires_delta,
         default_ttl=ttl,
+        family_id=resolved_family_id,
     )
 
 
@@ -333,7 +407,9 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPay
     Notes:
         Делегирует проверку подписи ``extract_token_claims``, разбор claims —
         ``require_string_claim``, ``require_numeric_claim``,
-        ``parse_token_type`` и ``parse_user_id``.
+        ``parse_token_type`` и ``parse_user_id``. Для refresh-токена читает
+        необязательный claim ``fam``; старые refresh-токены без него
+        обрабатываются как отдельное семейство по ``jti``.
 
     Examples:
         >>> user_id = uuid.uuid4()
@@ -347,6 +423,13 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPay
     jti: str = require_string_claim(claims, "jti")
     issued_at: datetime = datetime.fromtimestamp(require_numeric_claim(claims, "iat"), tz=UTC)
     expires_at: datetime = datetime.fromtimestamp(require_numeric_claim(claims, "exp"), tz=UTC)
+    family_id: str | None = None
+
+    if token_type == "refresh" and claims.get("fam") is not None:
+        family_id = require_string_claim(claims, "fam")
+
+        if not family_id:
+            raise TokenError("Некорректное содержимое токена")
 
     if expected_type is not None and token_type != expected_type:
         raise TokenError("Неверный тип токена")
@@ -356,6 +439,7 @@ def decode_token(token: str, expected_type: TokenType | None = None) -> TokenPay
         user_id=user_id,
         token_type=token_type,
         jti=jti,
+        family_id=family_id,
         issued_at=issued_at,
         expires_at=expires_at,
     )

@@ -15,6 +15,7 @@ from .consts import (
     RETRY_AFTER_HEADER,
 )
 from .exceptions import RateLimitExceededError
+from .metrics import record_rate_limit_exceeded
 from .schemas import RateLimitResult
 
 
@@ -163,6 +164,7 @@ async def enforce_rate_limit(
     )
 
     if not result.allowed:
+        record_rate_limit_exceeded(key)
         headers: dict[str, str] = build_rate_limit_headers(result)
         raise RateLimitExceededError(headers=headers)
 

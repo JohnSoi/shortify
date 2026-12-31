@@ -2,7 +2,7 @@
 Интеграционные и юнит-тесты аналитики кликов и локального GeoIP.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.core import AsyncSessionLocal, settings
 from app.models import ClickEvent, Link
-from app.services import GeoLocation, lookup_ip_location
+from app.services import ANALYTICS_MAX_RANGE_DAYS, ANALYTICS_MIN_DATE, GeoLocation, lookup_ip_location
 from app.services import geoip_service as geoip_service_module
 
 TEST_PASSWORD: str = "strong-password-123"
@@ -500,3 +500,60 @@ async def test_analytics_default_range_and_validation_and_ownership(api_client: 
     assert no_auth_response.status_code == status.HTTP_401_UNAUTHORIZED
     assert foreign_response.status_code == status.HTTP_404_NOT_FOUND
     assert missing_response.status_code == status.HTTP_404_NOT_FOUND
+
+
+async def test_analytics_period_range_and_date_boundaries(api_client: AsyncClient) -> None:
+    """
+    Аналитика принимает максимум 366 дней, крайнюю дату 1970-01-01 и
+    отклоняет превышение диапазона, будущие и слишком старые даты.
+    """
+    token, link = await _register_and_create_link(api_client, alias="analytics-limits")
+    link_id: UUID = UUID(link["id"])
+    headers: dict[str, str] = _auth_headers(token)
+    today_utc: date = datetime.now(UTC).date()
+    max_start: date = today_utc - timedelta(days=ANALYTICS_MAX_RANGE_DAYS - 1)
+    over_start: date = max_start - timedelta(days=1)
+    url: str = f"/api/v1/links/{link_id}/analytics"
+
+    max_response: Response = await api_client.get(
+        url,
+        headers=headers,
+        params={"from": max_start.isoformat(), "to": today_utc.isoformat(), "tz": "UTC"},
+    )
+    over_response: Response = await api_client.get(
+        url,
+        headers=headers,
+        params={"from": over_start.isoformat(), "to": today_utc.isoformat(), "tz": "UTC"},
+    )
+    future_response: Response = await api_client.get(
+        url,
+        headers=headers,
+        params={"from": today_utc.isoformat(), "to": (today_utc + timedelta(days=1)).isoformat(), "tz": "UTC"},
+    )
+    min_response: Response = await api_client.get(
+        url,
+        headers=headers,
+        params={"from": ANALYTICS_MIN_DATE.isoformat(), "to": ANALYTICS_MIN_DATE.isoformat(), "tz": "UTC"},
+    )
+    before_min_response: Response = await api_client.get(
+        url,
+        headers=headers,
+        params={
+            "from": (ANALYTICS_MIN_DATE - timedelta(days=1)).isoformat(),
+            "to": ANALYTICS_MIN_DATE.isoformat(),
+            "tz": "UTC",
+        },
+    )
+
+    assert max_response.status_code == status.HTTP_200_OK
+    assert len(max_response.json()["timeseries"]) == ANALYTICS_MAX_RANGE_DAYS
+    assert over_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert over_response.json()["error"]["code"] == "invalid_query"
+    assert future_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert future_response.json()["error"]["code"] == "invalid_query"
+    assert min_response.status_code == status.HTTP_200_OK
+    assert min_response.json()["timeseries"] == [
+        {"date": ANALYTICS_MIN_DATE.isoformat(), "clicks": 0, "unique_clicks": 0}
+    ]
+    assert before_min_response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert before_min_response.json()["error"]["code"] == "invalid_query"

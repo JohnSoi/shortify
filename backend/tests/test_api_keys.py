@@ -588,6 +588,62 @@ async def test_api_key_rate_limit_returns_429(api_client: AsyncClient, monkeypat
     assert limited_response.json()["error"]["code"] == "rate_limit_exceeded"
 
 
+async def test_api_key_link_creation_uses_key_limit_not_user_limit(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Создание ссылок по API-ключу не расходует JWT-лимит пользователя.
+    """
+    monkeypatch.setattr(settings, "user_create_rate_limit", 1)
+    monkeypatch.setattr(settings, "user_create_rate_window_seconds", 60)
+    token, _ = await _register_user(api_client)
+    created: dict[str, Any] = await _create_api_key(
+        api_client,
+        token=token,
+        name="Link writer",
+        scopes=["links:write"],
+    )
+    plain_key: str = str(created["plain_key"])
+
+    for index in range(2):
+        response: Response = await api_client.post(
+            "/api/v1/links",
+            headers=_key_headers(plain_key),
+            json={
+                "original_url": f"https://example.com/api-key-limit-{index}",
+                "custom_alias": f"key-limit-{uuid4().hex[:8]}",
+            },
+        )
+        assert response.status_code == status.HTTP_201_CREATED
+
+
+async def test_api_key_create_rate_limit_returns_429(
+    api_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Создание API-ключей по JWT ограничивается API_KEY_CREATE_RATE_LIMIT.
+    """
+    monkeypatch.setattr(settings, "api_key_create_rate_limit", 1)
+    monkeypatch.setattr(settings, "api_key_create_rate_window_seconds", 60)
+    token, _ = await _register_user(api_client)
+    headers: dict[str, str] = _auth_headers(token)
+    payload: dict[str, Any] = {"name": "Limited creation", "scopes": ["links:read"]}
+
+    first_response: Response = await api_client.post("/api/v1/api-keys", headers=headers, json=payload)
+    second_response: Response = await api_client.post("/api/v1/api-keys", headers=headers, json=payload)
+
+    assert first_response.status_code == status.HTTP_201_CREATED
+    assert first_response.headers["X-RateLimit-Limit"] == "1"
+    assert first_response.headers["X-RateLimit-Remaining"] == "0"
+    assert second_response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+    assert second_response.headers["X-RateLimit-Limit"] == "1"
+    assert second_response.headers["X-RateLimit-Remaining"] == "0"
+    assert int(second_response.headers["Retry-After"]) >= 1
+    assert second_response.json()["error"]["code"] == "rate_limit_exceeded"
+
+
 async def test_api_key_last_used_at_is_throttled(api_client: AsyncClient) -> None:
     """
     last_used_at обновляется не чаще раза в минуту и обновляется после

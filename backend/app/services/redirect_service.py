@@ -10,11 +10,15 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import (
+    CACHE_NAME_REDIRECT,
+    CACHE_RESULT_HIT,
+    CACHE_RESULT_MISS,
     GoneError,
     NotFoundError,
     UnauthorizedError,
+    record_cache_request,
     settings,
-    verify_password,
+    verify_password_async,
 )
 from app.models import Link
 from app.schemas import CachedLink
@@ -135,8 +139,11 @@ async def resolve_link_for_redirect(
     cached: CachedLink | None = await _get_cached_link(redis, short_code)
 
     if cached is not None:
+        record_cache_request(cache=CACHE_NAME_REDIRECT, result=CACHE_RESULT_HIT)
+
         return cached
 
+    record_cache_request(cache=CACHE_NAME_REDIRECT, result=CACHE_RESULT_MISS)
     statement = select(Link).where(func.lower(Link.short_code) == short_code.lower())
     link: Link | None = await session.scalar(statement)
 
@@ -224,7 +231,12 @@ async def verify_link_password(
     if not cached.is_active or is_cached_link_expired(cached):
         raise GoneError()
 
-    if link.password_hash is None or not verify_password(password, link.password_hash):
+    if link.password_hash is None:
+        raise UnauthorizedError("Неверный пароль")
+
+    password_valid: bool = await verify_password_async(password, link.password_hash)
+
+    if not password_valid:
         raise UnauthorizedError("Неверный пароль")
 
     return link

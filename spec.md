@@ -84,6 +84,7 @@
 - **QR-коды:** `segno` (лёгкая генерация SVG/PNG без тяжёлых C-зависимостей)
 - **Аналитика:** `user-agents` (парсинг UA), `geoip2` (опциональное чтение локального GeoLite2 `.mmdb`)
 - **MCP:** официальный Python SDK `mcp` (`MCPServer` в `mcp` 2.x, ранее `FastMCP`; Streamable HTTP / SSE)
+- **Наблюдаемость:** JSON-логи (`logging` + `JsonLogFormatter`), `prometheus-client` (`/metrics`), `sentry-sdk` (опционально), OpenTelemetry SDK + OTLP HTTP exporter и инструментирование FastAPI/SQLAlchemy/Redis/HTTPX; стек Prometheus + Grafana + Loki + Tempo + Alertmanager описан в §11
 - **Тесты и качество кода:** `pytest`, `pytest-asyncio`, `httpx`, `ruff`, `mypy`
 
 ### 2.3 Фронтенд-стек
@@ -118,6 +119,15 @@ Shortify/
 ├── nginx/
 │   ├── nginx.conf              # Базовый конфиг reverse proxy для разработки
 │   └── nginx.prod.conf         # Прод-конфиг с подготовкой под HTTPS
+├── docker-compose.monitoring.yml
+├── monitoring/
+│   ├── prometheus/             # prometheus.yml и alerts.yml
+│   ├── alertmanager/           # Маршрутизация и webhook-шаблон
+│   ├── loki/                   # Конфигурация хранилища логов
+│   ├── tempo/                  # Конфигурация OTLP-хранилища трейсов
+│   ├── promtail/               # Сбор Docker-логов
+│   ├── blackbox/               # HTTPS/TLS-пробы
+│   └── grafana/                # Provisioning и JSON-дашборды
 ├── backend/
 │   ├── Dockerfile
 │   ├── pyproject.toml          # Зависимости, конфиги ruff, mypy, pytest
@@ -129,12 +139,18 @@ Shortify/
 │   │   ├── __init__.py
 │   │   ├── main.py             # Фабрика FastAPI, lifespan, роутеры, монтирование MCP
 │   │   ├── core/
+│   │   │   ├── audit.py        # Структурированный аудит-лог shortify.audit
 │   │   │   ├── config.py       # Настройки через Pydantic Settings
 │   │   │   ├── database.py     # Async SQLAlchemy engine и dependency сессии
 │   │   │   ├── redis.py        # Async Redis клиент и жизненный цикл
 │   │   │   ├── security.py     # Argon2id, JWT, генерация/хэширование API-ключей
 │   │   │   ├── rate_limit.py   # Redis rate limiter и зависимости FastAPI
 │   │   │   ├── exceptions.py   # Доменные исключения и обработчики HTTP
+│   │   │   ├── logging.py      # JSON-логи, request_id, trace_id, редакция секретов
+│   │   │   ├── metrics.py      # Prometheus-метрики и их обновление
+│   │   │   ├── middleware.py   # RequestContextMiddleware: X-Request-ID, access-лог
+│   │   │   ├── sentry.py       # Опциональная интеграция Sentry/GlitchTip
+│   │   │   ├── tracing.py      # Опциональный OpenTelemetry OTLP-трейсинг
 │   │   │   └── reserved.py     # Чёрный список алиасов и валидаторы URL
 │   │   ├── models/
 │   │   │   ├── __init__.py
@@ -160,6 +176,7 @@ Shortify/
 │   │   │   └── qr_service.py
 │   │   ├── api/
 │   │   │   ├── deps.py         # Зависимости авторизации (JWT, API-ключ, scopes)
+│   │   │   ├── metrics.py      # Внутренний Prometheus-эндпоинт /metrics
 │   │   │   ├── v1/
 │   │   │   │   ├── router.py
 │   │   │   │   ├── auth.py
@@ -171,6 +188,8 @@ Shortify/
 │   │   │   └── redirect.py     # GET /{short_code} и проверка пароля
 │   │   └── mcp/
 │   │       ├── __init__.py
+│   │       ├── consts.py       # Константы MCP-пакета
+│   │       ├── metrics.py      # Middleware метрик MCP-инструментов
 │   │       ├── server.py       # Инстанс FastMCP и инструменты
 │   │       └── auth.py         # Middleware проверки API-ключа для /mcp
 │   └── tests/
@@ -184,6 +203,8 @@ Shortify/
 │       ├── test_analytics.py
 │       ├── test_qr.py
 │       ├── test_rate_limit.py
+│       ├── test_observability.py
+│       ├── test_audit.py
 │       └── test_mcp.py
 └── frontend/
     ├── Dockerfile
@@ -305,11 +326,13 @@ Shortify/
 ## 5. Безопасность, аутентификация и Rate Limiting
 
 ### 5.1 Детали аутентификации
-- **Пароли:** Argon2id через `pwdlib[argon2]`. Минимальная длина: 8 символов для аккаунта, 4 символа для пароля ссылки.
+- **Пароли:** Argon2id через `pwdlib[argon2]`. Минимальная длина: 15 символов для аккаунта (однофакторная аутентификация, ориентир NIST SP 800-63B-4), 12 символов для пароля ссылки. Хэширование и проверка выполняются в ограниченном пуле потоков (`PASSWORD_HASH_MAX_WORKERS`, по умолчанию 4), чтобы не блокировать event loop.
 - **JWT Access Token:** HS256 (или RS256), TTL **15 минут**, возвращается в JSON и хранится **в памяти** на фронтенде (не в `localStorage`).
-- **JWT Refresh Token:** TTL **7 дней**, `jti` сохраняется в Redis (`refresh:{user_id}:{jti}`). Передаётся в `httpOnly`, `SameSite=Lax`, `Secure` (в продакшене) cookie с областью `/api/v1/auth`.
-  - Обновление токена выполняет ротацию (старый `jti` сразу удаляется из Redis).
-  - Выход (logout) удаляет `jti` из Redis и очищает cookie.
+- **JWT Refresh Token:** TTL **7 дней**, `jti` сохраняется в Redis (`refresh:{user_id}:{jti}`), идентификатор семейства `fam` — в `refresh:family:{user_id}:{fam}`. Передаётся в `httpOnly`, `SameSite=Lax`, `Secure` (в продакшене) cookie с областью `/api/v1/auth`.
+  - Обновление токена выполняет ротацию (старый `jti` сразу удаляется из Redis, новый токен остаётся в том же семействе).
+  - Повторное использование уже ротированного refresh-токена при существующем семействе считается reuse-атакой и отзывает всё семейство (текущий токен и его сессию), не затрагивая другие независимые входы пользователя.
+  - Выход (logout) удаляет `jti` и семейство из Redis и очищает cookie.
+  - Для несуществующего email при входе проверяется dummy Argon2id-хэш; неверные учётные данные и деактивированный аккаунт возвращают одинаковый публичный ответ `401`.
 - **API-ключи:** формат `shrt_<32 случайных символа base62/urlsafe>`. В БД хранится только SHA-256 хэш. Передаются через:
   - `X-API-Key: shrt_...`
   - `Authorization: Bearer shrt_...`
@@ -328,6 +351,7 @@ Shortify/
 | Логин / регистрация | `rl:auth:{ip}` | 10 запросов / минуту |
 | Создание ссылки аккаунтом | `rl:user:create:{user_id}` | 60 запросов / минуту |
 | Запросы по API-ключу / MCP | `rl:apikey:{key_id}` | 120 запросов / минуту |
+| Создание API-ключа аккаунтом | `rl:apikey:create:{user_id}` | 10 запросов / минуту |
 | Подбор пароля ссылки | `rl:pwd:{code}:{ip}` | 10 попыток / 10 минут |
 | Переходы по коротким ссылкам | `rl:redir:{ip}` | 300 запросов / минуту |
 
@@ -343,6 +367,7 @@ Shortify/
 - `link:{code_lower}` → JSON `{id, original_url, expires_at, is_active, has_password, owner_id}` (TTL: 1 час, сбрасывается при обновлении/удалении)
 - `qr:{code_lower}:{fmt}:{size}` → байты изображения (TTL: 1 час, сбрасывается при удалении)
 - `refresh:{user_id}:{jti}` → `"1"` (TTL: 7 дней)
+- `refresh:family:{user_id}:{fam}` → текущий `jti` семейства (TTL: 7 дней)
 - `rl:...` → счётчик с `EXPIRE`
 
 ---
@@ -446,22 +471,27 @@ Shortify/
 # Приложение
 APP_NAME=Shortify
 ENVIRONMENT=development           # development | production
+LOG_LEVEL=INFO                    # DEBUG | INFO | WARNING | ERROR
 BASE_URL=http://localhost:8080    # Публичный URL для генерации short_url
 CORS_ORIGINS=http://localhost:5173,http://localhost:8080
 
-# Секреты и параметры JWT / API-ключей (в продакшене сгенерируйте криптостойкие значения)
+# Секреты и параметры JWT / API-ключей (в продакшене сгенерируйте криптостойкие значения;
+# значения change-me... и shortify отклоняются production-валидацией backend)
 JWT_SECRET_KEY=change-me-super-secret-jwt-key
 JWT_ALGORITHM=HS256
 API_KEY_PREFIX=shrt_
 API_KEY_RANDOM_PART_LENGTH=32
 API_KEY_DISPLAY_LENGTH=12
 IP_HASH_SALT=change-me-random-salt-for-ip-hashing
+PASSWORD_HASH_MAX_WORKERS=4
 ACCESS_TOKEN_EXPIRE_MINUTES=15
 REFRESH_TOKEN_EXPIRE_DAYS=7
 
 # База данных и Redis
 DATABASE_URL=postgresql+asyncpg://shortify:shortify@db:5432/shortify
 REDIS_URL=redis://redis:6379/0
+# В production POSTGRES_PASSWORD обязателен (пустое значение разрешено только для dev)
+POSTGRES_PASSWORD=
 
 # Ссылки и лимиты
 DEFAULT_CODE_LENGTH=7
@@ -475,6 +505,8 @@ USER_CREATE_RATE_LIMIT=60
 USER_CREATE_RATE_WINDOW_SECONDS=60
 API_KEY_RATE_LIMIT=120
 API_KEY_RATE_WINDOW_SECONDS=60
+API_KEY_CREATE_RATE_LIMIT=10
+API_KEY_CREATE_RATE_WINDOW_SECONDS=60
 API_KEY_LAST_USED_THROTTLE_SECONDS=60
 PASSWORD_ATTEMPT_LIMIT=10
 PASSWORD_ATTEMPT_WINDOW_SECONDS=600
@@ -488,8 +520,32 @@ QR_CACHE_TTL_SECONDS=3600
 # GeoIP (опциональный путь к локальной базе MaxMind)
 GEOIP_DB_PATH=/data/GeoLite2-City.mmdb
 
+# Sentry / GlitchTip (пусто — отключено)
+SENTRY_DSN=
+SENTRY_RELEASE=shortify-backend@0.1.0
+SENTRY_TRACES_SAMPLE_RATE=0
+
+# OpenTelemetry / Tempo
+OTEL_ENABLED=false
+OTEL_SERVICE_NAME=shortify-backend
+OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318/v1/traces
+OTEL_TRACES_SAMPLE_RATIO=1.0
+
+# Мониторинг (docker-compose.monitoring.yml)
+GRAFANA_ADMIN_USER=admin
+GRAFANA_ADMIN_PASSWORD=            # обязателен для запуска Grafana; не change-me...
+GRAFANA_PORT=3000
+ALERT_WEBHOOK_URL=
+
+# Docker-сеть Nginx → backend (меняйте парой при конфликте подсети)
+# SHORTIFY_EDGE_SUBNET=172.31.250.0/24
+# SHORTIFY_NGINX_EDGE_IP=172.31.250.10
+
 # Фронтенд (при сборке)
 VITE_API_BASE_URL=
+VITE_SENTRY_DSN=
+VITE_SENTRY_ENVIRONMENT=development
+VITE_SENTRY_TRACES_SAMPLE_RATE=0
 ```
 
 ---
@@ -679,16 +735,220 @@ VITE_API_BASE_URL=
 
 ---
 
+### Этап 11 — Базовый контур наблюдаемости (логи, request ID, метрики, ротация)
+**Цель:** структурированные JSON-логи, сквозной `X-Request-ID`, базовые метрики Prometheus и безопасная ротация логов без тяжёлого мониторинг-стека.
+- **Задачи:**
+  1. Реализовать `app/core/logging.py`:
+     - JSON-форматтер `JsonLogFormatter` (поля `timestamp`, `level`, `service`, `logger`, `message`, `request_id` из `ContextVar`, `exception` при ошибке, произвольные `extra`-поля);
+     - редакция секретов: ключи, содержащие `password`, `token`, `authorization`, `cookie`, `secret`, `api_key`/`api-key`/`apikey`, `plain_key`, `credential`, заменяются на `[REDACTED]`; в строках маскируются `shrt_...` и `Bearer ...`;
+     - `configure_logging()`: вывод JSON в `stderr`, уровень из `LOG_LEVEL`, отключение дублирующего `uvicorn.access` (собственный access-лог пишет middleware), проброс `uvicorn.error` в общий JSON-поток;
+     - контекст `request_id` (`bind_request_id`, `reset_request_id`, `get_request_id`).
+  2. Реализовать `app/core/middleware.py` — `RequestContextMiddleware` (чистый ASGI, совместим со стримингом MCP):
+     - принимает `X-Request-ID`, валидирует `^[A-Za-z0-9._-]{1,64}$`, при отсутствии/некорректности генерирует `uuid4().hex`;
+     - сохраняет `request_id` в `scope["state"]["request_id"]` и `ContextVar`, добавляет `X-Request-ID` в ответ;
+     - пишет структурированный access-лог `shortify.access`: `event="http_request"`, `request_id`, `method`, `path` (без query, обрезан), `route` (шаблон маршрута для метрик/логов), `status_code`, `duration_ms`, опционально `auth_method` и `created_via`;
+     - для `5xx` пишет уровень `ERROR`, для остальных — `INFO`; исключения обрабатывает через `handle_unhandled_exception` с сохранением `request_id`;
+     - не логирует заголовки, тела, IP-адреса, query string, токены, пароли и email.
+  3. Реализовать `app/core/metrics.py` и `app/api/metrics.py`:
+     - подключить зависимость `prometheus-client`;
+     - внутренний `GET /metrics` (вне OpenAPI), метрики:
+       - `shortify_http_requests_total{method,route,status}` и `shortify_http_request_duration_seconds{method,route}` (заполняет middleware);
+       - `shortify_redirects_total{result}` (`ok`, `password`, `expired`, `not_found`);
+       - `shortify_links_created_total{created_via}` (`guest`, `web`, `api_key`, `mcp`);
+       - `shortify_rate_limit_exceeded_total{scope}` (`guest_create`, `auth`, `password_attempt`, `redirect`, `api_key`, `other`);
+     - в метках использовать только шаблон маршрута (`route`), без `short_code`, `user_id`, URL и др. высококардинальных значений;
+     - добавить `metrics` в `RESERVED_ALIASES`; в публичных Nginx-конфигах `/metrics` возвращает `404`, наружу эндпоинт не публикуется (сбор только из внутренней Docker-сети).
+  4. Добавить `LOG_LEVEL=INFO` в `Settings` (`.env.example`, README, §8).
+  5. Настроить логирование Nginx (`nginx/nginx.conf`, `nginx/nginx.prod.conf`):
+     - JSON `log_format shortify_json` (поля `timestamp`, `level`, `service="nginx"`, `event`, `request_id="$request_id"`, `method`, `path="$uri"`, `status`, `duration_seconds="$request_time"`, `bytes_sent`, `upstream_response_time`), без `remote_addr` и query string;
+     - `access_log /var/log/nginx/access.log shortify_json;`;
+     - передача `X-Request-ID $request_id` в backend для API, MCP, health, docs и коротких ссылок;
+     - `location = /metrics { return 404; }` и исключение `metrics` из regex коротких кодов.
+  6. Добавить ротацию Docker-логов в `docker-compose.prod.yml` для всех сервисов: `driver: json-file`, `max-size: 10m`, `max-file: 5`.
+  7. Тесты `tests/test_observability.py`: генерация/проверка/подмена `X-Request-ID`, поля access-лога и `request_id` в контексте, редакция секретов в `JsonLogFormatter`, `GET /metrics` и инкременты счётчиков.
+- **Критерии готовности (DoD):**
+  - `ruff check`, `ruff format --check`, `mypy`, `radon cc app -s -n C` — чисто; `pytest` зелёный.
+  - Ответы содержат `X-Request-ID`; access-логи backend и Nginx — валидный JSON с совпадающим `request_id`.
+  - Секреты (`password`, `token`, `authorization`, `cookie`, `plain_key`, `shrt_...`, `Bearer ...`) не попадают в логи.
+  - `GET /metrics` доступен внутри backend и содержит метрики, но возвращает `404` через публичный Nginx; алиас `metrics` зарезервирован.
+  - В прод-compose задана ротация логов; `docker compose -f docker-compose.prod.yml config` валиден.
+
+---
+
+### Этап 12 — Стек мониторинга: Prometheus, Grafana, Loki и алерты
+**Цель:** централизованный сбор метрик и логов, дашборды и алертинг для продакшена.
+- **Задачи:**
+  1. Создать `docker-compose.monitoring.yml` (или отдельный профиль `monitoring`) с сервисами:
+     - `prometheus` (скрейп `backend:8000/metrics`, `postgres_exporter`, `redis_exporter`, `node_exporter`, `cadvisor` — по необходимости);
+     - `grafana` с провижинингом datasource'ов и дашбордов;
+     - `loki` + `promtail`/`grafana alloy` для сбора JSON-логов контейнеров и Nginx;
+     - `alertmanager` (или Grafana Alerting) и канал уведомлений (Telegram/email/webhook);
+     - `uptime-kuma` или внешняя проверка `/health`.
+  2. Настроить сеть/доступ: сервисы мониторинга не публикуются через публичный Nginx; Grafana доступна только через внутреннюю сеть/VPN/SSH-туннель или basic auth + IP allowlist; постоянные тома и retention для Prometheus/Loki/Grafana.
+  3. Расширить метрики backend:
+     - `shortify_mcp_tool_calls_total{tool,status}` и длительность вызовов MCP-инструментов;
+     - `shortify_cache_requests_total{cache,result}` для кэша редиректов/QR (hit/miss);
+     - `shortify_background_errors_total{task}` (аналитика, GeoIP и т. п.);
+     - `shortify_geoip_fallback_total` и gauge'и по активным пользователям/ссылкам/ключам при необходимости.
+  4. Создать дашборды Grafana:
+     - HTTP/API: RPS, `4xx/5xx`, p50/p95/p99, топ маршрутов;
+     - редиректы и лимиты: результаты редиректов, `429` по сценариям, cache hit ratio;
+     - MCP: вызовы и ошибки по инструментам;
+     - PostgreSQL/Redis: соединения, latency, память, eviction, ошибки;
+     - инфраструктура: CPU/RAM/диск/сеть, состояние контейнеров;
+     - безопасность: всплески `401/403/429`, неуспешные проверки паролей.
+  5. Настроить алерты: `5xx` > порога, p95 latency, перезапуски/unhealthy контейнеров, рост `429`, недоступность БД/Redis, заполнение диска > 80–85 %, память Redis/eviction, истечение TLS-сертификата < 14 дней, устаревание бэкапа PostgreSQL.
+  6. Задокументировать запуск мониторинга в `README.md` и переменные (`GRAFANA_ADMIN_PASSWORD` и т. п.) в `.env.example`.
+- **Критерии готовности (DoD):**
+  - `docker compose -f docker-compose.monitoring.yml config` валиден; стек поднимается вместе с прод-стеком.
+  - Дашборды отображают живые метрики и логи backend/Nginx с общим `request_id`.
+  - Тестовое срабатывание алерта подтверждено; сервисы мониторинга не доступны публично без защиты.
+  - Секреты Grafana/Alertmanager не хранятся в репозитории.
+
+---
+
+### Этап 13 — Трейсинг, трекинг ошибок и аудит (опционально)
+**Цель:** сквозная диагностика запросов и ошибок при росте нагрузки.
+- **Задачи:**
+  1. Подключить Sentry или self-hosted GlitchTip для backend и frontend (DSN через переменные окружения, `environment`, `release`, тег `request_id`; без передачи секретов/PII).
+  2. Внедрить OpenTelemetry для FastAPI, SQLAlchemy, Redis и исходящих HTTP-запросов с OTLP-экспортом в Tempo/Jaeger; пробрасывать `trace_id` в JSON-логи.
+  3. Реализовать аудит-лог значимых действий (регистрация/вход, создание/обновление/удаление ссылок, создание/отзыв API-ключей, MCP-вызовы) без секретов и сырых IP.
+  4. Определить retention и политику хранения логов/трейсов/аудита с учётом приватности.
+- **Критерии готовности (DoD):**
+  - Ошибки backend/frontend видны в Sentry/GlitchTip с контекстом запроса; трейсы от Nginx до БД/Redis доступны в Tempo/Jaeger.
+  - Аудит-события пишутся структурированно и не содержат секретов/персональных данных сверх необходимого.
+  - Все новые переменные описаны в `.env.example` и README.
+
+---
+
 ## 10. Общий чек-лист приёмки (для агентов)
 
-- [ ] Гостевой эндпоинт принимает строго **только** `original_url` и ограничивает создание лимитом **5 ссылок / день / IP**.
-- [ ] Пароли (пользователей и ссылок) хэшируются через Argon2id; API-ключи хранятся как SHA-256 хэши и показываются один раз.
-- [ ] Access JWT хранится только в памяти на фронтенде; refresh JWT — в `httpOnly` cookie с ротацией в Redis.
-- [ ] Зарезервированные пути нельзя использовать как кастомные алиасы.
-- [ ] Сырые IP-адреса посетителей не сохраняются в PostgreSQL.
-- [ ] Редиректы кэшируются в Redis и мгновенно инвалидируются при изменении/удалении ссылки.
-- [ ] Приложение корректно работает при отсутствии файла `GeoLite2-City.mmdb`.
-- [ ] MCP-эндпоинт `/mcp` проверяет API-ключ и его `scopes`.
-- [ ] Локализация `RU` и `EN` полностью заполнена.
-- [ ] Для каждой таблицы БД (`users`, `links`, `api_keys`, `click_events`) создана отдельная миграция Alembic с независимым откатом.
-- [ ] Секреты не попадают в репозиторий; все переменные описаны в `.env.example`.
+- [x] Гостевой эндпоинт принимает строго **только** `original_url` и ограничивает создание лимитом **5 ссылок / день / IP**.
+- [x] Пароли (пользователей и ссылок) хэшируются через Argon2id; API-ключи хранятся как SHA-256 хэши и показываются один раз.
+- [x] Access JWT хранится только в памяти на фронтенде; refresh JWT — в `httpOnly` cookie с ротацией в Redis.
+- [x] Зарезервированные пути нельзя использовать как кастомные алиасы.
+- [x] Сырые IP-адреса посетителей не сохраняются в PostgreSQL.
+- [x] Редиректы кэшируются в Redis и мгновенно инвалидируются при изменении/удалении ссылки.
+- [x] Приложение корректно работает при отсутствии файла `GeoLite2-City.mmdb`.
+- [x] MCP-эндпоинт `/mcp` проверяет API-ключ и его `scopes`.
+- [x] Локализация `RU` и `EN` полностью заполнена.
+- [x] Для каждой таблицы БД (`users`, `links`, `api_keys`, `click_events`) создана отдельная миграция Alembic с независимым откатом.
+- [x] Секреты не попадают в репозиторий; все переменные описаны в `.env.example`.
+
+---
+
+## 11. Мониторинг, логирование и наблюдаемость
+
+### 11.1 Принципы
+
+- **Никаких секретов и чувствительных данных в логах/метриках:** запрещены пароли, JWT, refresh/API-ключи, `Authorization`/`Set-Cookie`, полные URL с токенами, query string, email; сырые IP-адреса не пишутся ни в PostgreSQL, ни в логи (для корреляции используются `request_id` и существующие солёные хэши).
+- **Низкая кардинальность меток:** в метриках только шаблоны маршрутов (`/api/v1/links/{link_id}`), статус, метод, результат, `created_via`, `scope`; запрещены `short_code`, `user_id`, email, IP, произвольные URL.
+- **Внутренний контур:** `/metrics` и стек мониторинга не публикуются через публичный Nginx; доступ только из внутренней Docker-сети, через VPN или basic auth + allowlist.
+- **Единый контекст запроса:** Nginx генерирует `$request_id` и передаёт его в backend как `X-Request-ID`; backend принимает/валидирует заголовок или генерирует свой, возвращает его клиенту и добавляет во все JSON-логи, включая фоновые задачи и исключения.
+- **Ротация и retention:** логи Docker ограничены (`max-size: 10m`, `max-file: 5`), для Prometheus/Loki/Grafana в этапе 12 задаются явные сроки хранения.
+
+### 11.2 Логирование
+
+**Backend (`app/core/logging.py`, `app/core/middleware.py`):**
+
+- Формат — JSON-строки в `stderr` (структурированные логи):
+  ```json
+  {"timestamp":"2026-12-24T12:00:00+00:00","level":"INFO","service":"shortify-backend","logger":"shortify.access","message":"HTTP-запрос обработан","request_id":"4f8c...","event":"http_request","method":"GET","path":"/api/v1/links","route":"/api/v1/links","status_code":200,"duration_ms":12.34,"auth_method":"jwt","created_via":"web","trace_id":"8f0c...","span_id":"5b2e..."}
+  ```
+- Обязательные поля: `timestamp`, `level`, `service`, `logger`, `message`; при наличии — `request_id`, `trace_id`/`span_id` (активный OpenTelemetry-спан), `exception` (traceback), `extra`-поля.
+- Аудит-события пишутся отдельным логгером `shortify.audit` (`audit: true`) и также получают `request_id`, `trace_id`, `span_id` (см. §11.7).
+- Редакция: ключи с `password`, `token`, `authorization`, `cookie`, `secret`, `api_key`/`api-key`/`apikey`, `plain_key`, `credential` → `[REDACTED]`; в текстовых значениях маскируются `shrt_...` и `Bearer ...`.
+- Access-лог `shortify.access` пишется на каждый HTTP-запрос; уровень `ERROR` для `5xx`, `INFO` для остальных. `uvicorn.access` отключается, чтобы не дублировать записи.
+- Уровень логирования задаётся `LOG_LEVEL` (по умолчанию `INFO`).
+
+**Nginx (`nginx/nginx.conf`, `nginx/nginx.prod.conf`):**
+
+- JSON `log_format shortify_json` с полями `timestamp`, `level`, `service="nginx"`, `event="http_request"`, `request_id="$request_id"`, `method`, `path="$uri"` (без query), `status`, `duration_seconds`, `bytes_sent`, `upstream_response_time`.
+- `X-Request-ID: $request_id` передаётся в backend для `/api/`, `/mcp`, `/health`, `/openapi.json`, `/docs`, `/redoc` и коротких ссылок.
+- `access_log` направляется в stdout/stderr контейнера; `error_log` остаётся в stderr и попадает в общий Docker-лог.
+
+### 11.3 Метрики (Prometheus)
+
+| Метрика | Тип | Метки | Назначение |
+|---|---|---|---|
+| `shortify_http_requests_total` | Counter | `method`, `route`, `status` | Общее число HTTP-запросов |
+| `shortify_http_request_duration_seconds` | Histogram | `method`, `route` | Латентность HTTP-запросов (p50/p95/p99) |
+| `shortify_redirects_total` | Counter | `result` (`ok`, `password`, `expired`, `not_found`) | Результаты переходов по коротким ссылкам |
+| `shortify_links_created_total` | Counter | `created_via` (`guest`, `web`, `api_key`, `mcp`) | Созданные ссылки по источнику |
+| `shortify_rate_limit_exceeded_total` | Counter | `scope` (`guest_create`, `auth`, `user_create`, `api_key_create`, `password_attempt`, `redirect`, `api_key`, `other`) | Отказы `429` по сценариям лимитов |
+| `shortify_mcp_tool_calls_total` | Counter | `tool`, `status` (`ok`, `error`) | Вызовы MCP-инструментов |
+| `shortify_mcp_tool_call_duration_seconds` | Histogram | `tool` | Длительность выполнения MCP-инструментов |
+| `shortify_cache_requests_total` | Counter | `cache` (`redirect`, `qr`), `result` (`hit`, `miss`) | Эффективность кэша редиректов/QR |
+| `shortify_background_errors_total` | Counter | `task` (`analytics_record_click`) | Ошибки фоновых задач |
+| `shortify_geoip_fallback_total` | Counter | `reason` (`missing_db`, `open_error`, `lookup_error`) | Случаи fallback при определении GeoIP |
+
+Эндпоинт `GET /metrics` (вне OpenAPI) доступен на backend только из внутренней сети и возвращает формат Prometheus (`text/plain; version=0.0.4`). В публичных Nginx-конфигах `/metrics` возвращает `404`, а `metrics` входит в `RESERVED_ALIASES`.
+
+### 11.4 Алерты
+
+Минимальный набор правил (этап 12):
+
+- `5xx` > 1 % запросов за 5 минут или абсолютный порог;
+- p95 latency API/редиректов выше SLO (например, 500 мс);
+- контейнер перезапускается или `unhealthy`;
+- всплеск `429` по одному из сценариев (абуз или слишком жёсткий лимит);
+- PostgreSQL: исчерпание соединений, медленные запросы, рост размера БД/диска;
+- Redis: недоступность, заполнение памяти, eviction/ошибки;
+- диск хоста > 80–85 %, недоступность сервисов;
+- TLS-сертификат истекает менее чем через 14 дней;
+- бэкап PostgreSQL не выполнялся дольше регламента (подключается после появления метрики бэкапов, например `shortify_last_backup_timestamp_seconds` через `node_exporter` textfile collector).
+
+Уведомления — Telegram/email/webhook через Alertmanager или Grafana Alerting.
+
+### 11.5 Рекомендуемый стек
+
+| Задача | Инструмент |
+|---|---|
+| Метрики | Prometheus + `node_exporter`, `postgres_exporter`, `redis_exporter`, `blackbox_exporter` |
+| Дашборды и алерты | Grafana (+ Alertmanager или Grafana Alerting) |
+| Логи | Loki + Promtail/Grafana Alloy |
+| Доступность снаружи | Uptime Kuma, blackbox-проба HTTPS или внешняя проверка `/health` |
+| Ошибки исключений | Sentry или self-hosted GlitchTip (этап 13) |
+| Трассировка | OpenTelemetry → Tempo/Jaeger (этап 13) |
+
+Мониторинг вынесен в отдельный `docker-compose.monitoring.yml` (каталог `monitoring/`) и использует внешнюю сеть `shortify_default`, чтобы не утяжелять основной стек. Сервисы мониторинга не публикуются наружу; Grafana проброшена только на `127.0.0.1`.
+
+### 11.6 Чек-лист внедрения наблюдаемости
+
+**Этап 11 — базовый контур (внедрено):**
+- [x] `app/core/logging.py`: JSON-форматтер, редакция секретов, `configure_logging()`, контекст `request_id`.
+- [x] `app/core/middleware.py`: `RequestContextMiddleware` с `X-Request-ID`, access-логом и обработкой исключений.
+- [x] `app/core/metrics.py` и `app/api/metrics.py`: `/metrics`, HTTP/redirect/links/rate-limit метрики.
+- [x] `LOG_LEVEL` в `Settings`, `.env.example`, README и §8.
+- [x] JSON-логи и `X-Request-ID` в Nginx (dev + prod), блокировка `/metrics` снаружи, резерв алиаса `metrics`.
+- [x] Ротация Docker-логов в `docker-compose.prod.yml`.
+- [x] Тесты `tests/test_observability.py`; `ruff`/`mypy`/`radon`/`pytest` зелёные (117 passed).
+
+**Этап 12 — стек мониторинга (внедрено):**
+- [x] `docker-compose.monitoring.yml` (Prometheus, Grafana, Alertmanager, Loki, Promtail, `node_exporter`, `postgres_exporter`, `redis_exporter`, `blackbox_exporter`) и конфиги в `monitoring/`.
+- [x] Расширенные метрики MCP (вызовы и длительность), кэша редиректов/QR, фоновых ошибок и GeoIP fallback.
+- [x] Дашборды Grafana (`shortify-overview`, `shortify-infrastructure`) и 14 правил алертов; проверено реальное срабатывание `ShortifyBackendDown` с доставкой в Alertmanager.
+- [x] Сервисы мониторинга не публикуются наружу (Grafana только на `127.0.0.1`); запуск и доступ описаны в README; webhook Alertmanager настраивается через `ALERT_WEBHOOK_URL`.
+
+**Этап 13 — трейсинг, ошибки, аудит (внедрено, опциональные интеграции):**
+- [x] Sentry/GlitchTip для backend (`SENTRY_DSN`, чистка тел/заголовков, тег `request_id`) и frontend (`VITE_SENTRY_DSN`, `dataCollection` без PII, build-args Dockerfile).
+- [x] OpenTelemetry-трейсинг FastAPI/SQLAlchemy/Redis/HTTPX с OTLP HTTP-экспортом в Tempo (`OTEL_ENABLED`, `trace_id`/`span_id` в JSON-логах, datasource Tempo в Grafana, retention 7 дней).
+- [x] Аудит-лог `shortify.audit` для регистрации/входа/выхода, CRUD ссылок, создания/отзыва API-ключей и вызовов MCP-инструментов без секретов, email, сырых IP и URL.
+- [x] Retention и политика хранения описаны в README / `monitoring/README.md` (логи 7д, трейсы 7д, метрики 15д, аудит — в Loki 7д).
+
+### 11.7 Аудит-лог
+
+Аудит пишется структурированным JSON-логгером `shortify.audit` (поток JSON-логов → Loki) и не содержит секретов, паролей, токенов, `plain_key`, email, сырых IP и полных URL.
+
+| Поле | Описание |
+|---|---|
+| `audit` | Всегда `true` (признак аудит-события) |
+| `event` | `auth.register`, `auth.login`, `auth.logout`, `link.create`, `link.update`, `link.delete`, `api_key.create`, `api_key.revoke`, `mcp.tool_call` |
+| `actor_type` | `user`, `mcp` или `anonymous` |
+| `actor_id` | UUID пользователя/владельца (если известен) |
+| `entity_type` / `entity_id` | Тип (`user`, `link`, `api_key`, `mcp_tool`) и UUID объекта (если применимо) |
+| `result` | `success` или `failure` |
+| `details` | Безопасные детали: `created_via`, `is_custom_alias`, `changed_fields`, `scopes`, `tool` и т. п. |
+| `request_id`, `trace_id`, `span_id` | Корреляция с HTTP-запросом, трейсом и логами |
+
+Хранение аудита определяется retention Loki (по умолчанию 7 дней); при необходимости долгосрочного хранения лог `shortify.audit` может быть направлен в отдельный sink/БД без изменения формата событий.

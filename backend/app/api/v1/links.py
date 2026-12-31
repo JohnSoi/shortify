@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.consts import CACHE_CONTROL_HEADER
-from app.api.deps import require_auth
+from app.api.deps import authorize_link_creation, require_auth
 from app.api.utils import get_request_created_via
 from app.core import (
     get_client_ip,
@@ -57,7 +57,7 @@ router: APIRouter = APIRouter(prefix="/links", tags=["links"])
 async def create_user_link(
     payload: CreateLinkRequest,
     request: Request,
-    current_user: User = Depends(require_auth("links:write")),
+    current_user: User = Depends(authorize_link_creation),
     session: AsyncSession = Depends(get_db),
 ) -> LinkResponse:
     """
@@ -78,10 +78,13 @@ async def create_user_link(
         ReservedAliasError: Если алиас зарезервирован.
         ConflictError: Если алиас уже занят (без учёта регистра).
         ForbiddenError: Если у API-ключа нет scope ``links:write``.
+        RateLimitExceededError: Если JWT-пользователь превысил лимит создания
+            ссылок ``USER_CREATE_RATE_LIMIT``.
 
     Notes:
         Ссылки, созданные через аккаунт (JWT), получают
-        ``created_via="web"``; через API-ключ — ``created_via="api_key"``.
+        ``created_via="web"`` и ограничиваются лимитом по ``user_id``; через
+        API-ключ — ``created_via="api_key"`` и ограничиваются лимитом по ключу.
         Требуется scope ``links:write`` для API-ключей. Пароль хранится
         только как Argon2id-хэш.
 

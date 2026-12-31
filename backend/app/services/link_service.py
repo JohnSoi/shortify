@@ -13,10 +13,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import (
+    AUDIT_ACTOR_ANONYMOUS,
+    AUDIT_ACTOR_USER,
+    AUDIT_ENTITY_LINK,
+    AUDIT_EVENT_LINK_CREATE,
+    AUDIT_EVENT_LINK_DELETE,
+    AUDIT_EVENT_LINK_UPDATE,
+    AUDIT_RESULT_SUCCESS,
     ConflictError,
-    InvalidURLError,
     NotFoundError,
-    hash_password,
+    hash_password_async,
+    log_audit_event,
+    record_link_created,
     settings,
     validate_alias,
     validate_url,
@@ -25,7 +33,25 @@ from app.models import Link
 
 from .consts import DEFAULT_PAGE_SIZE, MAX_CODE_GENERATION_ATTEMPTS
 from .types import CreatedVia, LinkSort, LinkStatus
-from .utils import generate_short_code, invalidate_link_cache, invalidate_qr_cache
+from .utils import apply_link_changes, generate_short_code, invalidate_link_cache, invalidate_qr_cache
+
+
+def _audit_link_created(link: Link, created_via: CreatedVia) -> None:
+    """
+    Записывает событие аудита о создании ссылки без секретов и URL.
+    """
+    log_audit_event(
+        AUDIT_EVENT_LINK_CREATE,
+        actor_type=AUDIT_ACTOR_USER if link.owner_id is not None else AUDIT_ACTOR_ANONYMOUS,
+        actor_id=link.owner_id,
+        entity_type=AUDIT_ENTITY_LINK,
+        entity_id=link.id,
+        result=AUDIT_RESULT_SUCCESS,
+        details={
+            "created_via": created_via,
+            "is_custom_alias": link.is_custom_alias,
+        },
+    )
 
 
 async def create_link(
@@ -81,7 +107,7 @@ async def create_link(
         'promo'
     """
     validated_url: str = validate_url(original_url)
-    password_hash: str | None = hash_password(password) if password is not None else None
+    password_hash: str | None = await hash_password_async(password) if password is not None else None
 
     if custom_alias is not None:
         alias: str = validate_alias(custom_alias)
@@ -112,6 +138,8 @@ async def create_link(
             raise ConflictError("Алиас уже занят") from exc
 
         await session.refresh(link)
+        record_link_created(created_via)
+        _audit_link_created(link, created_via)
 
         return link
 
@@ -137,6 +165,8 @@ async def create_link(
             continue
 
         await session.refresh(generated_link)
+        record_link_created(created_via)
+        _audit_link_created(generated_link, created_via)
 
         return generated_link
 
@@ -394,35 +424,22 @@ async def update_link(
         'Новый заголовок'
     """
     link: Link = await get_owned_link(session, link_id=link_id, owner_id=owner_id)
-
-    if "original_url" in changes:
-        raw_url: Any = changes["original_url"]
-
-        if raw_url is None:
-            raise InvalidURLError("URL не может быть пустым")
-
-        link.original_url = validate_url(str(raw_url))
-
-    if "title" in changes:
-        raw_title: Any = changes["title"]
-        link.title = None if raw_title is None else str(raw_title)
-
-    if "is_active" in changes:
-        raw_active: Any = changes["is_active"]
-
-        if raw_active is not None:
-            link.is_active = bool(raw_active)
-
-    if "expires_at" in changes:
-        link.expires_at = changes["expires_at"]
-
-    if "password" in changes:
-        raw_password: Any = changes["password"]
-        link.password_hash = None if raw_password is None else hash_password(str(raw_password))
-
+    await apply_link_changes(link, changes)
     await session.commit()
     await session.refresh(link)
     await invalidate_link_cache(redis, link.short_code)
+    log_audit_event(
+        AUDIT_EVENT_LINK_UPDATE,
+        actor_type=AUDIT_ACTOR_USER,
+        actor_id=owner_id,
+        entity_type=AUDIT_ENTITY_LINK,
+        entity_id=link_id,
+        result=AUDIT_RESULT_SUCCESS,
+        details={
+            "changed_fields": sorted(key for key in changes if key != "password"),
+            "password_changed": "password" in changes,
+        },
+    )
 
     return link
 
@@ -460,7 +477,17 @@ async def delete_link(
     """
     link: Link = await get_owned_link(session, link_id=link_id, owner_id=owner_id)
     short_code: str = link.short_code
+    is_custom_alias: bool = link.is_custom_alias
     await session.delete(link)
     await session.commit()
     await invalidate_link_cache(redis, short_code)
     await invalidate_qr_cache(redis, short_code)
+    log_audit_event(
+        AUDIT_EVENT_LINK_DELETE,
+        actor_type=AUDIT_ACTOR_USER,
+        actor_id=owner_id,
+        entity_type=AUDIT_ENTITY_LINK,
+        entity_id=link_id,
+        result=AUDIT_RESULT_SUCCESS,
+        details={"is_custom_alias": is_custom_alias},
+    )

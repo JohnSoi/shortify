@@ -10,6 +10,8 @@ from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .consts import (
@@ -18,12 +20,104 @@ from .consts import (
     HTTP_ERROR_DEFAULTS,
     INTERNAL_ERROR_CODE,
     INTERNAL_ERROR_MESSAGE,
+    KNOWN_INSECURE_SECRET_VALUES,
+    PRODUCTION_DATABASE_PASSWORD_MIN_LENGTH,
+    PRODUCTION_GRAFANA_PASSWORD_MIN_LENGTH,
+    PRODUCTION_SECRET_MIN_LENGTH,
+    PRODUCTION_SECRET_MIN_UNIQUE_CHARS,
+    SECRET_PLACEHOLDER_MARKERS,
     VALIDATION_ERROR_CODE,
     VALIDATION_ERROR_MESSAGE,
 )
 from .exceptions import AppError
 
 logger: logging.Logger = logging.getLogger(__name__)
+
+
+def _validate_production_secret(name: str, value: str, min_length: int) -> None:
+    """
+    Проверяет, что секрет не пустой, достаточно длинный и не является заглушкой.
+    """
+    candidate: str = value.strip()
+
+    if len(candidate) < min_length:
+        raise ValueError(f"{name}: значение должно содержать не менее {min_length} символов")
+
+    lowered: str = candidate.lower()
+
+    if lowered in KNOWN_INSECURE_SECRET_VALUES or any(marker in lowered for marker in SECRET_PLACEHOLDER_MARKERS):
+        raise ValueError(f"{name}: недопустимое значение-заглушка")
+
+    if len(set(candidate)) < PRODUCTION_SECRET_MIN_UNIQUE_CHARS:
+        raise ValueError(f"{name}: секрет недостаточно разнообразен")
+
+
+def _validate_production_database_url(database_url: str) -> None:
+    """
+    Проверяет наличие и надёжность учётных данных PostgreSQL в DATABASE_URL.
+    """
+
+    try:
+        parsed_url = make_url(database_url)
+    except ArgumentError as exc:
+        raise ValueError("DATABASE_URL: некорректный URL базы данных") from exc
+
+    if not parsed_url.username:
+        raise ValueError("DATABASE_URL: не указан пользователь PostgreSQL")
+
+    if parsed_url.password is None:
+        raise ValueError("DATABASE_URL: не указан пароль PostgreSQL")
+
+    _validate_production_secret(
+        "DATABASE_URL password",
+        str(parsed_url.password),
+        PRODUCTION_DATABASE_PASSWORD_MIN_LENGTH,
+    )
+
+
+def validate_production_settings(
+    *,
+    jwt_secret_key: str,
+    ip_hash_salt: str,
+    database_url: str,
+    grafana_admin_password: str = "",
+) -> None:
+    """
+    Проверяет production-секреты приложения и останавливает небезопасный запуск.
+
+    Args:
+        jwt_secret_key: Секрет подписи JWT из ``JWT_SECRET_KEY``.
+        ip_hash_salt: Соль хэширования IP из ``IP_HASH_SALT``.
+        database_url: DSN PostgreSQL из ``DATABASE_URL``.
+        grafana_admin_password: Пароль Grafana из ``GRAFANA_ADMIN_PASSWORD``.
+            Проверяется только при непустом значении, чтобы backend можно было
+            запускать без стека мониторинга.
+
+    Raises:
+        ValueError: Если production-запуск использует пустой, короткий или
+            шаблонный секрет, а также DSN без пользователя или пароля.
+
+    Notes:
+        Вызывается из ``Settings`` только при ``ENVIRONMENT=production``.
+        Значения секретов не попадают в текст ошибки.
+
+    Examples:
+        >>> validate_production_settings(
+        ...     jwt_secret_key="A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6",
+        ...     ip_hash_salt="Z9y8X7w6V5u4T3s2R1q0P9o8N7m6L5k4",
+        ...     database_url="postgresql+asyncpg://user:strong-password-123@db:5432/shortify",
+        ... )  # doctest: +SKIP
+    """
+    _validate_production_secret("JWT_SECRET_KEY", jwt_secret_key, PRODUCTION_SECRET_MIN_LENGTH)
+    _validate_production_secret("IP_HASH_SALT", ip_hash_salt, PRODUCTION_SECRET_MIN_LENGTH)
+    _validate_production_database_url(database_url)
+
+    if grafana_admin_password:
+        _validate_production_secret(
+            "GRAFANA_ADMIN_PASSWORD",
+            grafana_admin_password,
+            PRODUCTION_GRAFANA_PASSWORD_MIN_LENGTH,
+        )
 
 
 def build_error_response(

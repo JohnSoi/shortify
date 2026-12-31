@@ -4,6 +4,7 @@
 
 import secrets
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -13,12 +14,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from user_agents import parse
 
-from app.core import InvalidQueryError, settings
-from app.models import ClickEvent
+from app.core import InvalidQueryError, InvalidURLError, hash_password_async, settings, validate_url
+from app.models import ClickEvent, Link
 from app.schemas import CityCount, CountryCount, NamedCount, TimeseriesPoint
 
 from .consts import (
     ANALYTICS_DEFAULT_RANGE_DAYS,
+    ANALYTICS_MAX_RANGE_DAYS,
+    ANALYTICS_MIN_DATE,
     ANALYTICS_TOP_LIMIT,
     BASE62_ALPHABET,
     DEVICE_BOT,
@@ -293,6 +296,56 @@ def parse_user_agent(user_agent: str) -> UserAgentInfo:
     return info
 
 
+async def apply_link_changes(link: Link, changes: Mapping[str, Any]) -> None:
+    """
+    Применяет изменения полей ссылки к ORM-модели без коммита.
+
+    Args:
+        link: Обновляемая ORM-модель ссылки.
+        changes: Словарь изменяемых полей (``original_url``, ``title``,
+            ``is_active``, ``expires_at``, ``password``).
+
+    Returns:
+        None: Функция ничего не возвращает.
+
+    Raises:
+        InvalidURLError: Если новый ``original_url`` пустой или некорректен.
+
+    Notes:
+        Вынесена из ``update_link`` для снижения цикломатической сложности.
+        ``password=None`` снимает пароль, строка пароля хэшируется Argon2id.
+        Отсутствие ключа в ``changes`` означает «не менять поле».
+
+    Examples:
+        >>> await apply_link_changes(link, {"title": "Новый заголовок"})
+    """
+
+    if "original_url" in changes:
+        raw_url: Any = changes["original_url"]
+
+        if raw_url is None:
+            raise InvalidURLError("URL не может быть пустым")
+
+        link.original_url = validate_url(str(raw_url))
+
+    if "title" in changes:
+        raw_title: Any = changes["title"]
+        link.title = None if raw_title is None else str(raw_title)
+
+    if "is_active" in changes:
+        raw_active: Any = changes["is_active"]
+
+        if raw_active is not None:
+            link.is_active = bool(raw_active)
+
+    if "expires_at" in changes:
+        link.expires_at = changes["expires_at"]
+
+    if "password" in changes:
+        raw_password: Any = changes["password"]
+        link.password_hash = None if raw_password is None else await hash_password_async(str(raw_password))
+
+
 def resolve_analytics_period(
     from_date: date | None,
     to_date: date | None,
@@ -310,14 +363,17 @@ def resolve_analytics_period(
         AnalyticsPeriod: Даты периода, имя таймзоны и границы в UTC.
 
     Raises:
-        InvalidQueryError: Если часовой пояс неизвестен или дата начала
-            позже даты окончания.
+        InvalidQueryError: Если часовой пояс неизвестен, дата начала позже
+            даты окончания, дата окончания в будущем, дата начала раньше
+            ``ANALYTICS_MIN_DATE`` или диапазон длиннее
+            ``ANALYTICS_MAX_RANGE_DAYS`` дней.
 
     Notes:
         Если даты не переданы, период по умолчанию — последние
         ``ANALYTICS_DEFAULT_RANGE_DAYS`` дней (включая сегодняшний день в
         часовом поясе ``tz_name``). Конец периода в UTC эксклюзивный (начало
-        следующего дня).
+        следующего дня). Максимальный диапазон — 366 дней, даты в будущем и
+        раньше 1970-01-01 отклоняются с ``InvalidQueryError`` (``422``).
 
     Examples:
         >>> from datetime import date
@@ -339,6 +395,17 @@ def resolve_analytics_period(
 
     if start_date > end_date:
         raise InvalidQueryError("Дата начала не может быть позже даты окончания")
+
+    if end_date > today:
+        raise InvalidQueryError("Дата окончания не может быть в будущем")
+
+    if start_date < ANALYTICS_MIN_DATE:
+        raise InvalidQueryError(f"Дата начала не может быть раньше {ANALYTICS_MIN_DATE.isoformat()}")
+
+    period_days: int = (end_date - start_date).days + 1
+
+    if period_days > ANALYTICS_MAX_RANGE_DAYS:
+        raise InvalidQueryError(f"Диапазон аналитики не может превышать {ANALYTICS_MAX_RANGE_DAYS} дней")
 
     start_utc: datetime = datetime.combine(start_date, time.min, tzinfo=tz).astimezone(UTC)
     end_utc: datetime = datetime.combine(

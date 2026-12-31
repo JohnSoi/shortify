@@ -381,23 +381,23 @@ async def test_verify_password_rejects_inactive_expired_and_unprotected_links(
     patch_inactive: Response = await api_client.patch(
         f"/api/v1/links/{inactive_response.json()['id']}",
         headers=headers,
-        json={"is_active": False, "password": "pass"},
+        json={"is_active": False, "password": "inactive-password"},
     )
     patch_expired: Response = await api_client.patch(
         f"/api/v1/links/{expired_response.json()['id']}",
         headers=headers,
-        json={"expires_at": "2020-01-01T00:00:00Z", "password": "pass"},
+        json={"expires_at": "2020-01-01T00:00:00Z", "password": "expired-password"},
     )
     assert patch_inactive.status_code == status.HTTP_200_OK
     assert patch_expired.status_code == status.HTTP_200_OK
 
     inactive_verify: Response = await api_client.post(
         "/api/v1/public/links/verify-inactive/verify",
-        json={"password": "pass"},
+        json={"password": "inactive-password"},
     )
     expired_verify: Response = await api_client.post(
         "/api/v1/public/links/verify-expired/verify",
-        json={"password": "pass"},
+        json={"password": "expired-password"},
     )
     open_verify: Response = await api_client.post(
         "/api/v1/public/links/verify-open/verify",

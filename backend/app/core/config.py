@@ -5,9 +5,11 @@
 from functools import lru_cache
 from typing import ClassVar
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .consts import UTF8_ENCODING
+from .utils import validate_production_settings
 
 
 class Settings(BaseSettings):
@@ -17,6 +19,8 @@ class Settings(BaseSettings):
     Notes:
         Переменные окружения имеют приоритет над файлами ``.env`` и
         ``../.env`` (пути указаны относительно рабочего каталога запуска).
+        В production проверяются обязательные секреты; запуск с известными
+        значениями-заглушками останавливается ошибкой валидации.
     """
 
     model_config: ClassVar[SettingsConfigDict] = SettingsConfigDict(
@@ -28,8 +32,19 @@ class Settings(BaseSettings):
 
     app_name: str = "Shortify"
     environment: str = "development"
+    log_level: str = "INFO"
     base_url: str = "http://localhost:8080"
     cors_origins: str = "http://localhost:5173,http://localhost:8080"
+
+    sentry_dsn: str = ""
+    sentry_release: str = "shortify-backend@0.1.0"
+    sentry_traces_sample_rate: float = 0.0
+    grafana_admin_password: str = ""
+
+    otel_enabled: bool = False
+    otel_service_name: str = "shortify-backend"
+    otel_exporter_otlp_endpoint: str = "http://tempo:4318/v1/traces"
+    otel_traces_sample_ratio: float = 1.0
 
     jwt_secret_key: str = "change-me-super-secret-jwt-key-min-32-chars-long"
     jwt_algorithm: str = "HS256"
@@ -53,7 +68,10 @@ class Settings(BaseSettings):
     user_create_rate_window_seconds: int = 60
     api_key_rate_limit: int = 120
     api_key_rate_window_seconds: int = 60
+    api_key_create_rate_limit: int = 10
+    api_key_create_rate_window_seconds: int = 60
     api_key_last_used_throttle_seconds: int = 60
+    password_hash_max_workers: int = Field(default=4, ge=1)
     password_attempt_limit: int = 10
     password_attempt_window_seconds: int = 600
     redirect_rate_limit: int = 300
@@ -62,6 +80,22 @@ class Settings(BaseSettings):
     qr_cache_ttl_seconds: int = 3600
 
     geoip_db_path: str = "/data/GeoLite2-City.mmdb"
+
+    @model_validator(mode="after")
+    def _validate_production_secrets(self) -> "Settings":
+        """
+        Проверяет production-секреты и запрещает запуск с заглушками.
+        """
+
+        if self.environment.lower() == "production":
+            validate_production_settings(
+                jwt_secret_key=self.jwt_secret_key,
+                ip_hash_salt=self.ip_hash_salt,
+                database_url=self.database_url,
+                grafana_admin_password=self.grafana_admin_password,
+            )
+
+        return self
 
     @property
     def cors_origins_list(self) -> list[str]:
